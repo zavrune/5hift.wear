@@ -1,6 +1,5 @@
 import { db } from "./index";
 import {
-  adminUsers,
   storeSettings,
   wilayas,
   categories,
@@ -11,7 +10,6 @@ import {
   orderItems,
   customers,
 } from "./schema";
-import { hashPassword } from "../lib/auth";
 import { ALGERIA_WILAYAS } from "../lib/algeria-data";
 import { count, eq } from "drizzle-orm";
 
@@ -36,20 +34,10 @@ export async function runSeed() {
     });
   }
 
-  // 2. Admin user
-  const [adminCount] = await db.select({ value: count() }).from(adminUsers);
-  if (adminCount.value === 0) {
-    console.log("Seeding admin user...");
-    await db.insert(adminUsers).values({
-      username: "admin",
-      email: "admin@5hift.dz",
-      passwordHash: hashPassword("admin123"),
-      name: "مدير المتجر",
-      role: "admin",
-    });
-  }
+  // Admin accounts are created by the private db:admin-bootstrap CLI command,
+  // never by the general storefront seed process.
 
-  // 3. Wilayas
+  // 2. Wilayas
   const [wilayaCount] = await db.select({ value: count() }).from(wilayas);
   if (wilayaCount.value === 0) {
     console.log("Seeding 58 Algerian wilayas...");
@@ -66,7 +54,7 @@ export async function runSeed() {
     }
   }
 
-  // 4. Categories
+  // 3. Categories
   const [categoryCount] = await db.select({ value: count() }).from(categories);
   let hoodieCatId = 1;
   let tshirtCatId = 2;
@@ -167,7 +155,7 @@ export async function runSeed() {
     accCatId = cats.find((c) => c.slug === "accessories")?.id || cats[0].id;
   }
 
-  // 5. Products
+  // 4. Products
   const [prodCount] = await db.select({ value: count() }).from(products);
   if (prodCount.value === 0) {
     console.log("Seeding products and variants...");
@@ -418,7 +406,7 @@ export async function runSeed() {
     }
   }
 
-  // 6. Seed sample customers & orders for dashboard functionality
+  // 5. Seed sample customers & orders for dashboard functionality
   const [orderCount] = await db.select({ value: count() }).from(orders);
   if (orderCount.value === 0) {
     console.log("Seeding sample orders...");
