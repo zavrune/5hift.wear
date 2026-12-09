@@ -16,10 +16,14 @@ import {
   Building,
 } from "lucide-react";
 import { count, desc, eq, ne, sql } from "drizzle-orm";
+import { getAdminSession } from "@/lib/auth";
+import { redirect } from "next/navigation";
 
 export const revalidate = 0;
 
 export default async function AdminOverviewPage() {
+  if (!(await getAdminSession())) redirect("/admin/login");
+
   // Statistics
   const [totalOrdersRes] = await db.select({ val: count() }).from(orders);
   const [pendingRes] = await db.select({ val: count() }).from(orders).where(eq(orders.status, "pending"));

@@ -9,6 +9,7 @@ export async function GET() {
     const [settings] = await db.select().from(storeSettings).limit(1);
     if (!settings) {
       return NextResponse.json({
+        persisted: false,
         settings: {
           storeName: "5HIFT",
           tagline: "SHIFT YOUR STYLE.",
@@ -23,7 +24,7 @@ export async function GET() {
         },
       });
     }
-    return NextResponse.json({ settings });
+    return NextResponse.json({ persisted: true, settings });
   } catch (err) {
     console.error("Fetch settings error:", err);
     return NextResponse.json({ error: "Failed to fetch settings" }, { status: 500 });
