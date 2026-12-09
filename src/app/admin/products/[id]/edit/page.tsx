@@ -3,6 +3,8 @@ import { db } from "@/db";
 import { products, productImages, productVariants } from "@/db/schema";
 import AdminProductForm from "@/components/AdminProductForm";
 import { eq } from "drizzle-orm";
+import { getAdminSession } from "@/lib/auth";
+import { redirect } from "next/navigation";
 
 export const revalidate = 0;
 
@@ -11,6 +13,8 @@ interface PageProps {
 }
 
 export default async function EditProductPage({ params }: PageProps) {
+  if (!(await getAdminSession())) redirect("/admin/login");
+
   const { id } = await params;
   const productId = parseInt(id, 10);
 

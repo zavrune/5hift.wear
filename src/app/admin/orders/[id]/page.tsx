@@ -3,6 +3,8 @@ import { db } from "@/db";
 import { orders, orderItems } from "@/db/schema";
 import AdminOrderDetailClient from "@/components/AdminOrderDetailClient";
 import { eq } from "drizzle-orm";
+import { getAdminSession } from "@/lib/auth";
+import { redirect } from "next/navigation";
 
 export const revalidate = 0;
 
@@ -11,6 +13,8 @@ interface PageProps {
 }
 
 export default async function AdminOrderDetailPage({ params }: PageProps) {
+  if (!(await getAdminSession())) redirect("/admin/login");
+
   const { id } = await params;
   const orderId = parseInt(id, 10);
 
