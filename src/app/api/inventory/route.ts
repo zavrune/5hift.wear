@@ -1,0 +1,91 @@
+import { NextResponse } from "next/server";
+import { db } from "@/db";
+import { productVariants, products, productImages } from "@/db/schema";
+import { getAdminSession } from "@/lib/auth";
+import { eq, sql } from "drizzle-orm";
+
+export async function GET(request: Request) {
+  const admin = await getAdminSession();
+  if (!admin) {
+    return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
+  }
+
+  try {
+    const { searchParams } = new URL(request.url);
+    const lowStockOnly = searchParams.get("lowStock") === "true";
+
+    const allVariants = await db
+      .select({
+        id: productVariants.id,
+        productId: productVariants.productId,
+        productNameAr: products.nameAr,
+        productNameEn: products.nameEn,
+        productSlug: products.slug,
+        colorNameAr: productVariants.colorNameAr,
+        colorNameEn: productVariants.colorNameEn,
+        colorHex: productVariants.colorHex,
+        size: productVariants.size,
+        stock: productVariants.stock,
+        sku: productVariants.sku,
+      })
+      .from(productVariants)
+      .innerJoin(products, eq(productVariants.productId, products.id))
+      .orderBy(products.nameAr, productVariants.size);
+
+    const filtered = lowStockOnly
+      ? allVariants.filter((v) => v.stock <= 5)
+      : allVariants;
+
+    // Get images
+    const productIds = Array.from(new Set(allVariants.map((v) => v.productId)));
+    let images: any[] = [];
+    if (productIds.length > 0) {
+      images = await db
+        .select()
+        .from(productImages)
+        .where(sql`${productImages.productId} IN ${productIds}`);
+    }
+
+    const result = filtered.map((v) => {
+      const img = images.find((im) => im.productId === v.productId && im.isPrimary) ||
+        images.find((im) => im.productId === v.productId);
+      return {
+        ...v,
+        imageUrl: img ? img.imageUrl : null,
+      };
+    });
+
+    return NextResponse.json({ variants: result });
+  } catch (err) {
+    console.error("Fetch inventory error:", err);
+    return NextResponse.json({ error: "فشل تحميل المخزون" }, { status: 500 });
+  }
+}
+
+export async function PATCH(request: Request) {
+  const admin = await getAdminSession();
+  if (!admin) {
+    return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
+  }
+
+  try {
+    const { variantId, stock } = await request.json();
+    const id = parseInt(variantId, 10);
+    const newStock = Math.max(0, parseInt(stock, 10));
+
+    if (isNaN(id) || isNaN(newStock)) {
+      return NextResponse.json({ error: "بيانات غير صالحة" }, { status: 400 });
+    }
+
+    const [updated] = await db
+      .update(productVariants)
+      .set({ stock: newStock })
+      .where(eq(productVariants.id, id))
+      .returning();
+
+    return NextResponse.json({ success: true, variant: updated });
+  } catch (err) {
+    console.error("Update inventory error:", err);
+    return NextResponse.json({ error: "فشل تحديث المخزون" }, { status: 500 });
+  }
+}

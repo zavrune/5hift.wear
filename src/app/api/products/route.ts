@@ -1,0 +1,248 @@
+import { NextResponse } from "next/server";
+import { db } from "@/db";
+import { products, productImages, productVariants, categories } from "@/db/schema";
+import { getAdminSession } from "@/lib/auth";
+import { and, desc, eq, ilike, or, sql } from "drizzle-orm";
+
+export async function GET(request: Request) {
+  try {
+    const { searchParams } = new URL(request.url);
+    const categorySlug = searchParams.get("category");
+    const gender = searchParams.get("gender");
+    const status = searchParams.get("status");
+    const featured = searchParams.get("featured");
+    const newArrival = searchParams.get("newArrival");
+    const bestSeller = searchParams.get("bestSeller");
+    const search = searchParams.get("search");
+    const sort = searchParams.get("sort");
+    const limit = searchParams.get("limit") ? parseInt(searchParams.get("limit")!, 10) : undefined;
+    const includeAll = searchParams.get("includeAll") === "true"; // For admin
+
+    const conditions = [];
+
+    // Filter by status: public defaults to 'active', admin can query all or specific
+    if (!includeAll) {
+      if (status) {
+        conditions.push(eq(products.status, status));
+      } else {
+        conditions.push(eq(products.status, "active"));
+      }
+    } else if (status) {
+      conditions.push(eq(products.status, status));
+    }
+
+    if (gender && gender !== "all") {
+      conditions.push(or(eq(products.gender, gender), eq(products.gender, "unisex")));
+    }
+
+    if (featured === "true") {
+      conditions.push(eq(products.isFeatured, true));
+    }
+
+    if (newArrival === "true") {
+      conditions.push(eq(products.isNewArrival, true));
+    }
+
+    if (bestSeller === "true") {
+      conditions.push(eq(products.isBestSeller, true));
+    }
+
+    if (categorySlug) {
+      const [matchedCat] = await db
+        .select({ id: categories.id })
+        .from(categories)
+        .where(eq(categories.slug, categorySlug))
+        .limit(1);
+
+      if (matchedCat) {
+        conditions.push(eq(products.categoryId, matchedCat.id));
+      }
+    }
+
+    if (search) {
+      const s = `%${search.trim()}%`;
+      conditions.push(
+        or(
+          ilike(products.nameAr, s),
+          ilike(products.nameEn, s),
+          ilike(products.descriptionAr, s),
+          ilike(products.descriptionEn, s)
+        )
+      );
+    }
+
+    let query = db
+      .select({
+        id: products.id,
+        nameAr: products.nameAr,
+        nameEn: products.nameEn,
+        slug: products.slug,
+        descriptionAr: products.descriptionAr,
+        descriptionEn: products.descriptionEn,
+        price: products.price,
+        discountPrice: products.discountPrice,
+        categoryId: products.categoryId,
+        categoryNameAr: categories.nameAr,
+        categoryNameEn: categories.nameEn,
+        categorySlug: categories.slug,
+        gender: products.gender,
+        status: products.status,
+        isFeatured: products.isFeatured,
+        isNewArrival: products.isNewArrival,
+        isBestSeller: products.isBestSeller,
+        createdAt: products.createdAt,
+        updatedAt: products.updatedAt,
+      })
+      .from(products)
+      .leftJoin(categories, eq(products.categoryId, categories.id))
+      .$dynamic();
+
+    if (conditions.length > 0) {
+      query = query.where(and(...conditions));
+    }
+
+    if (sort === "price_asc") {
+      query = query.orderBy(products.price);
+    } else if (sort === "price_desc") {
+      query = query.orderBy(desc(products.price));
+    } else {
+      query = query.orderBy(desc(products.createdAt));
+    }
+
+    if (limit) {
+      query = query.limit(limit);
+    }
+
+    const rawProducts = await query;
+
+    if (rawProducts.length === 0) {
+      return NextResponse.json({ products: [] });
+    }
+
+    const productIds = rawProducts.map((p) => p.id);
+
+    // Fetch images and variants
+    const allImages = await db
+      .select()
+      .from(productImages)
+      .where(sql`${productImages.productId} IN ${productIds}`)
+      .orderBy(productImages.displayOrder);
+
+    const allVariants = await db
+      .select()
+      .from(productVariants)
+      .where(sql`${productVariants.productId} IN ${productIds}`);
+
+    const result = rawProducts.map((p) => ({
+      ...p,
+      images: allImages.filter((img) => img.productId === p.id),
+      variants: allVariants.filter((v) => v.productId === p.id),
+      totalStock: allVariants
+        .filter((v) => v.productId === p.id)
+        .reduce((sum, v) => sum + (v.stock || 0), 0),
+    }));
+
+    return NextResponse.json({ products: result });
+  } catch (err) {
+    console.error("Fetch products error:", err);
+    return NextResponse.json({ error: "Failed to fetch products" }, { status: 500 });
+  }
+}
+
+export async function POST(request: Request) {
+  const admin = await getAdminSession();
+  if (!admin) {
+    return NextResponse.json({ error: "غير مصرح لك بالقيام بهذه العملية" }, { status: 401 });
+  }
+
+  try {
+    const body = await request.json();
+    const {
+      nameAr,
+      nameEn,
+      slug,
+      descriptionAr,
+      descriptionEn,
+      price,
+      discountPrice,
+      categoryId,
+      gender,
+      status,
+      isFeatured,
+      isNewArrival,
+      isBestSeller,
+      images = [],
+      variants = [],
+    } = body;
+
+    if (!nameAr || !nameEn || !slug || !price) {
+      return NextResponse.json({ error: "يرجى ملء الحقول الأساسية المطلوبة" }, { status: 400 });
+    }
+
+    const cleanSlug = slug
+      .toLowerCase()
+      .trim()
+      .replace(/\s+/g, "-")
+      .replace(/[^a-z0-9-]/g, "");
+
+    const [newProduct] = await db
+      .insert(products)
+      .values({
+        nameAr: nameAr.trim(),
+        nameEn: nameEn.trim(),
+        slug: cleanSlug,
+        descriptionAr: descriptionAr?.trim() || null,
+        descriptionEn: descriptionEn?.trim() || null,
+        price: parseInt(price, 10),
+        discountPrice: discountPrice ? parseInt(discountPrice, 10) : null,
+        categoryId: categoryId ? parseInt(categoryId, 10) : null,
+        gender: gender || "unisex",
+        status: status || "active",
+        isFeatured: Boolean(isFeatured),
+        isNewArrival: Boolean(isNewArrival),
+        isBestSeller: Boolean(isBestSeller),
+      })
+      .returning();
+
+    // Insert images
+    if (images.length > 0) {
+      for (let i = 0; i < images.length; i++) {
+        const img = images[i];
+        if (img.imageUrl?.trim()) {
+          await db.insert(productImages).values({
+            productId: newProduct.id,
+            imageUrl: img.imageUrl.trim(),
+            altText: img.altText?.trim() || newProduct.nameAr,
+            displayOrder: i,
+            isPrimary: i === 0 || Boolean(img.isPrimary),
+          });
+        }
+      }
+    }
+
+    // Insert variants
+    if (variants.length > 0) {
+      for (const v of variants) {
+        if (v.size && v.colorNameAr) {
+          await db.insert(productVariants).values({
+            productId: newProduct.id,
+            colorNameAr: v.colorNameAr.trim(),
+            colorNameEn: v.colorNameEn?.trim() || v.colorNameAr.trim(),
+            colorHex: v.colorHex || "#111111",
+            size: v.size.trim(),
+            stock: parseInt(v.stock, 10) || 0,
+            sku: v.sku?.trim() || `5H-${newProduct.id}-${v.size}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`,
+          });
+        }
+      }
+    }
+
+    return NextResponse.json({ success: true, product: newProduct });
+  } catch (err: any) {
+    console.error("Create product error:", err);
+    if (err?.code === "23505") {
+      return NextResponse.json({ error: "الاسم المستعار (slug) مستخدم بالفعل لمنتج آخر" }, { status: 400 });
+    }
+    return NextResponse.json({ error: "فشل حفظ المنتج الجديد" }, { status: 500 });
+  }
+}

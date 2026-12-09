@@ -1,0 +1,42 @@
+import { notFound } from "next/navigation";
+import { db } from "@/db";
+import { orders, orderItems } from "@/db/schema";
+import AdminOrderDetailClient from "@/components/AdminOrderDetailClient";
+import { eq } from "drizzle-orm";
+
+export const revalidate = 0;
+
+interface PageProps {
+  params: Promise<{ id: string }>;
+}
+
+export default async function AdminOrderDetailPage({ params }: PageProps) {
+  const { id } = await params;
+  const orderId = parseInt(id, 10);
+
+  if (isNaN(orderId)) {
+    notFound();
+  }
+
+  const [order] = await db
+    .select()
+    .from(orders)
+    .where(eq(orders.id, orderId))
+    .limit(1);
+
+  if (!order) {
+    notFound();
+  }
+
+  const items = await db
+    .select()
+    .from(orderItems)
+    .where(eq(orderItems.orderId, order.id));
+
+  const fullOrder = {
+    ...order,
+    items,
+  };
+
+  return <AdminOrderDetailClient order={fullOrder} />;
+}
