@@ -7,8 +7,8 @@ import Link from "next/link";
 
 export default function AdminLoginPage() {
   const router = useRouter();
-  const [username, setUsername] = useState("admin");
-  const [password, setPassword] = useState("admin123");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -75,7 +75,7 @@ export default function AdminLoginPage() {
                   required
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  placeholder="admin"
+                  placeholder="أدخل اسم المستخدم"
                   dir="ltr"
                   className="w-full px-3.5 py-2.5 pl-10 bg-zinc-900 border border-zinc-700 rounded-lg text-sm text-white focus:outline-none focus:border-white transition"
                 />
@@ -118,13 +118,6 @@ export default function AdminLoginPage() {
               </button>
             </div>
 
-            <div className="p-3 bg-zinc-900/80 rounded-lg border border-zinc-800 text-[11px] text-zinc-400 space-y-1">
-              <p className="font-semibold text-zinc-300">بيانات الدخول الافتراضية:</p>
-              <div className="flex justify-between font-mono">
-                <span>المستخدم: <strong className="text-white">admin</strong></span>
-                <span>الرمز: <strong className="text-white">admin123</strong></span>
-              </div>
-            </div>
           </form>
 
           <div className="mt-6 pt-6 border-t border-zinc-800 text-center">
