@@ -184,6 +184,12 @@ export async function POST(request: Request) {
     // Calculate Delivery Price
     const deliveryPrice =
       deliveryMethod === "office" ? wilaya.officePrice : wilaya.homePrice;
+    if (deliveryPrice === null) {
+      return NextResponse.json(
+        { error: "طريقة التوصيل المختارة غير متاحة أو لم يتم تأكيد سعرها لهذه الولاية" },
+        { status: 400 }
+      );
+    }
 
     // Calculate item pricing
     const unitPrice = product.discountPrice || product.price;

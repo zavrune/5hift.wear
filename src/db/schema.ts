@@ -66,8 +66,8 @@ export const wilayas = pgTable("wilayas", {
   code: integer("code").primaryKey(), // 1 to 58
   nameAr: varchar("name_ar", { length: 100 }).notNull(),
   nameEn: varchar("name_en", { length: 100 }).notNull(),
-  homePrice: integer("home_price").notNull(), // Algerian Dinar delivery to doorstep
-  officePrice: integer("office_price").notNull(), // Algerian Dinar stop desk
+  homePrice: integer("home_price"), // NULL means home delivery is unavailable or unverified
+  officePrice: integer("office_price"), // NULL means office delivery is unavailable or unverified
   isDeliveryActive: boolean("is_delivery_active").default(true).notNull(),
   communes: text("communes"), // comma-separated or JSON list of communes
 });
