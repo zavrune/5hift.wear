@@ -2,8 +2,8 @@ export interface WilayaItem {
   code: number;
   nameAr: string;
   nameEn: string;
-  homePrice: number;
-  officePrice: number;
+  homePrice: number | null;
+  officePrice: number | null;
   isDeliveryActive: boolean;
   communes?: string[];
 }

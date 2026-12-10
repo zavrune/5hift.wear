@@ -76,6 +76,8 @@ export default function DirectCheckoutForm({
     if (sizesForColor.length > 0) {
       const match = sizesForColor.find((s) => s.size === selectedSize);
       if (!match) {
+        // Preserve the existing variant auto-selection when a color changes.
+        // eslint-disable-next-line react-hooks/set-state-in-effect
         setSelectedSize(sizesForColor[0].size);
         onVariantChange?.(selectedColor, sizesForColor[0].size);
       } else {
@@ -162,17 +164,32 @@ export default function DirectCheckoutForm({
     } else {
       setCommune("");
     }
+    if (target?.isDeliveryActive && deliveryMethod === "home" && target.homePrice === null && target.officePrice !== null) {
+      setDeliveryMethod("office");
+    } else if (target?.isDeliveryActive && deliveryMethod === "office" && target.officePrice === null && target.homePrice !== null) {
+      setDeliveryMethod("home");
+    }
   };
 
   // Pricing calculations
   const unitPrice = discountPrice || price;
   const subtotal = unitPrice * quantity;
-  const deliveryPrice = activeWilaya
+  const selectedMethodPrice = activeWilaya
     ? deliveryMethod === "office"
       ? activeWilaya.officePrice
       : activeWilaya.homePrice
-    : 400;
-  const finalTotal = subtotal + deliveryPrice;
+    : null;
+  const isSelectedDeliveryAvailable = activeWilaya
+    ? activeWilaya.isDeliveryActive && selectedMethodPrice !== null
+    : true;
+  const deliveryPrice = activeWilaya
+    ? selectedMethodPrice
+    : deliveryMethod === "office"
+      ? 250
+      : 400;
+  const finalTotal = deliveryPrice === null ? null : subtotal + deliveryPrice;
+  const homeDeliveryAvailable = !activeWilaya || (activeWilaya.isDeliveryActive && activeWilaya.homePrice !== null);
+  const officeDeliveryAvailable = !activeWilaya || (activeWilaya.isDeliveryActive && activeWilaya.officePrice !== null);
 
   // Form Submission
   const handleSubmit = async (e: React.FormEvent) => {
@@ -194,6 +211,11 @@ export default function DirectCheckoutForm({
 
     if (!selectedWilayaCode) {
       setErrorMessage("يرجى اختيار ولاية التوصيل");
+      return;
+    }
+
+    if (!isSelectedDeliveryAvailable) {
+      setErrorMessage("طريقة التوصيل المختارة غير متاحة أو لم يتم تأكيد سعرها لهذه الولاية.");
       return;
     }
 
@@ -490,26 +512,34 @@ export default function DirectCheckoutForm({
                     />
                   </div>
                   <div className="overflow-y-auto max-h-52 divide-y divide-[#f2f2f2]">
-                    {filteredWilayas.map((w) => (
-                      <button
-                        key={w.code}
-                        type="button"
-                        onClick={() => handleWilayaSelect(w.code)}
-                        className={`w-full text-right px-3.5 py-2 text-xs sm:text-sm hover:bg-[#f2f2f2] flex items-center justify-between transition ${
-                          w.code === selectedWilayaCode ? "bg-[#f2f2f2] font-bold text-[#111111]" : ""
-                        }`}
-                      >
-                        <span>
-                          <strong className="font-mono ml-2 text-[#858585]">
-                            {String(w.code).padStart(2, "0")}
-                          </strong>
-                          {w.nameAr} - {w.nameEn}
-                        </span>
-                        <span className="text-[11px] text-[#858585]">
-                          {deliveryMethod === "office" ? `${w.officePrice} د.ج` : `${w.homePrice} د.ج`}
-                        </span>
-                      </button>
-                    ))}
+                    {filteredWilayas.map((w) => {
+                      const methodPrice = deliveryMethod === "office" ? w.officePrice : w.homePrice;
+                      const canDeliver = w.isDeliveryActive && (w.homePrice !== null || w.officePrice !== null);
+                      const displayedPrice = w.isDeliveryActive && methodPrice !== null
+                        ? `${methodPrice.toLocaleString()} د.ج`
+                        : canDeliver
+                          ? "سعر الطريقة المختارة غير متاح"
+                          : "التوصيل غير متاح";
+                      return (
+                        <button
+                          key={w.code}
+                          type="button"
+                          disabled={!canDeliver}
+                          onClick={() => handleWilayaSelect(w.code)}
+                          className={`w-full text-right px-3.5 py-2 text-xs sm:text-sm flex items-center justify-between transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                            canDeliver ? "hover:bg-[#f2f2f2]" : ""
+                          } ${w.code === selectedWilayaCode ? "bg-[#f2f2f2] font-bold text-[#111111]" : ""}`}
+                        >
+                          <span>
+                            <strong className="font-mono ml-2 text-[#858585]">
+                              {String(w.code).padStart(2, "0")}
+                            </strong>
+                            {w.nameAr} - {w.nameEn}
+                          </span>
+                          <span className="text-[11px] text-[#858585]">{displayedPrice}</span>
+                        </button>
+                      );
+                    })}
                     {filteredWilayas.length === 0 && (
                       <p className="p-3 text-center text-xs text-[#858585]">لا توجد نتائج</p>
                     )}
@@ -569,17 +599,16 @@ export default function DirectCheckoutForm({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {/* Home Delivery */}
             <label
-              onClick={() => setDeliveryMethod("home")}
-              className={`flex items-start gap-3 p-3.5 rounded-xl border-2 cursor-pointer transition ${
-                deliveryMethod === "home"
-                  ? "border-[#111111] bg-black/2 shadow-xs"
-                  : "border-[#e5e5e5] hover:border-black/50"
-              }`}
+              onClick={() => homeDeliveryAvailable && setDeliveryMethod("home")}
+              className={`flex items-start gap-3 p-3.5 rounded-xl border-2 transition ${
+                !homeDeliveryAvailable ? "cursor-not-allowed opacity-50" : "cursor-pointer"
+              } ${deliveryMethod === "home" ? "border-[#111111] bg-black/2 shadow-xs" : "border-[#e5e5e5] hover:border-black/50"}`}
             >
               <input
                 type="radio"
                 name="deliveryMethod"
                 checked={deliveryMethod === "home"}
+                disabled={!homeDeliveryAvailable}
                 onChange={() => setDeliveryMethod("home")}
                 className="mt-1"
               />
@@ -590,7 +619,7 @@ export default function DirectCheckoutForm({
                     <span>توصيل لباب المنزل</span>
                   </span>
                   <span className="text-sm font-black text-[#111111]">
-                    {activeWilaya ? activeWilaya.homePrice : 400} د.ج
+                    {homeDeliveryAvailable ? `${activeWilaya ? activeWilaya.homePrice : 400} د.ج` : "غير متاح / السعر غير مؤكد"}
                   </span>
                 </div>
                 <p className="text-xs text-[#858585] mt-1">
@@ -601,17 +630,16 @@ export default function DirectCheckoutForm({
 
             {/* Office Delivery / Stop Desk */}
             <label
-              onClick={() => setDeliveryMethod("office")}
-              className={`flex items-start gap-3 p-3.5 rounded-xl border-2 cursor-pointer transition ${
-                deliveryMethod === "office"
-                  ? "border-[#111111] bg-black/2 shadow-xs"
-                  : "border-[#e5e5e5] hover:border-black/50"
-              }`}
+              onClick={() => officeDeliveryAvailable && setDeliveryMethod("office")}
+              className={`flex items-start gap-3 p-3.5 rounded-xl border-2 transition ${
+                !officeDeliveryAvailable ? "cursor-not-allowed opacity-50" : "cursor-pointer"
+              } ${deliveryMethod === "office" ? "border-[#111111] bg-black/2 shadow-xs" : "border-[#e5e5e5] hover:border-black/50"}`}
             >
               <input
                 type="radio"
                 name="deliveryMethod"
                 checked={deliveryMethod === "office"}
+                disabled={!officeDeliveryAvailable}
                 onChange={() => setDeliveryMethod("office")}
                 className="mt-1"
               />
@@ -622,7 +650,7 @@ export default function DirectCheckoutForm({
                     <span>استلام من المكتب (Stop Desk)</span>
                   </span>
                   <span className="text-sm font-black text-emerald-800">
-                    {activeWilaya ? activeWilaya.officePrice : 250} د.ج
+                    {officeDeliveryAvailable ? `${activeWilaya ? activeWilaya.officePrice : 250} د.ج` : "غير متاح / السعر غير مؤكد"}
                   </span>
                 </div>
                 <p className="text-xs text-[#858585] mt-1">
@@ -678,14 +706,14 @@ export default function DirectCheckoutForm({
               {deliveryMethod === "office" ? "إلى المكتب" : "إلى المنزل"} -{" "}
               {activeWilaya?.nameAr || "الجزائر"}):
             </span>
-            <span className="font-semibold text-[#111111]">{deliveryPrice.toLocaleString()} د.ج</span>
+            <span className="font-semibold text-[#111111]">{deliveryPrice === null ? "غير متاح / السعر غير مؤكد" : `${deliveryPrice.toLocaleString()} د.ج`}</span>
           </div>
           <div className="pt-2.5 border-t border-[#e5e5e5] flex justify-between items-baseline">
             <span className="text-base font-bold text-[#111111]">
               المجموع الإجمالي عند الاستلام:
             </span>
             <span className="text-2xl font-black text-[#111111]">
-              {finalTotal.toLocaleString()} <span className="text-sm font-bold">د.ج</span>
+              {finalTotal === null ? "—" : finalTotal.toLocaleString()} {finalTotal !== null && <span className="text-sm font-bold">د.ج</span>}
             </span>
           </div>
           <p className="text-[11px] text-[#858585] text-center pt-1">
@@ -704,7 +732,7 @@ export default function DirectCheckoutForm({
         {/* Submit Button */}
         <button
           type="submit"
-          disabled={isSubmitting || availableStock <= 0}
+          disabled={isSubmitting || availableStock <= 0 || !isSelectedDeliveryAvailable}
           className="w-full py-4 px-6 bg-[#111111] hover:bg-black text-white text-base sm:text-lg font-black rounded-xl shadow-lg hover:shadow-xl transition-all duration-200 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed group"
         >
           {isSubmitting ? (
@@ -714,6 +742,8 @@ export default function DirectCheckoutForm({
             </>
           ) : availableStock <= 0 ? (
             <span>المنتج غير متوفر حالياً</span>
+          ) : !isSelectedDeliveryAvailable ? (
+            <span>طريقة التوصيل المختارة غير متاحة لهذه الولاية</span>
           ) : (
             <>
               <span>تأكيد الطلب الآن — الدفع عند الاستلام</span>
