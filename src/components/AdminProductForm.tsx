@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
@@ -14,6 +14,16 @@ import {
   CheckCircle2,
   Image as ImageIcon,
 } from "lucide-react";
+import { prepareProductImage } from "@/lib/product-image-upload";
+
+interface ProductImageFormValue {
+  id?: number;
+  imageUrl: string;
+  altText: string;
+  isPrimary: boolean;
+  uploadFile?: File;
+  previewUrl?: string;
+}
 
 interface AdminProductFormProps {
   initialProduct?: any;
@@ -48,9 +58,10 @@ export default function AdminProductForm({ initialProduct }: AdminProductFormPro
   const [isBestSeller, setIsBestSeller] = useState(Boolean(initialProduct?.isBestSeller));
 
   // Images state
-  const [images, setImages] = useState<Array<{ imageUrl: string; altText: string; isPrimary: boolean }>>(
+  const [images, setImages] = useState<ProductImageFormValue[]>(
     initialProduct?.images?.length > 0
       ? initialProduct.images.map((im: any, idx: number) => ({
+          id: im.id,
           imageUrl: im.imageUrl,
           altText: im.altText || "",
           isPrimary: idx === 0 || Boolean(im.isPrimary),
@@ -82,6 +93,13 @@ export default function AdminProductForm({ initialProduct }: AdminProductFormPro
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [uploadingImageIndex, setUploadingImageIndex] = useState<number | null>(null);
+  const previewUrls = useRef(new Set<string>());
+
+  useEffect(() => () => {
+    previewUrls.current.forEach((previewUrl) => URL.revokeObjectURL(previewUrl));
+    previewUrls.current.clear();
+  }, []);
 
   useEffect(() => {
     fetch("/api/categories")
@@ -112,28 +130,68 @@ export default function AdminProductForm({ initialProduct }: AdminProductFormPro
   };
 
   // Image helpers
+  const revokePreviewUrl = (previewUrl?: string) => {
+    if (!previewUrl) return;
+    URL.revokeObjectURL(previewUrl);
+    previewUrls.current.delete(previewUrl);
+  };
+
   const handleAddImage = () => {
-    setImages([...images, { imageUrl: "", altText: "", isPrimary: images.length === 0 }]);
+    if (uploadingImageIndex !== null) return;
+    setImages((current) => [...current, { imageUrl: "", altText: "", isPrimary: current.length === 0 }]);
   };
 
   const handleRemoveImage = (index: number) => {
-    const updated = images.filter((_, i) => i !== index);
-    if (updated.length > 0 && !updated.some((im) => im.isPrimary)) {
-      updated[0].isPrimary = true;
-    }
-    setImages(updated);
+    if (uploadingImageIndex !== null) return;
+    const removedImage = images[index];
+    revokePreviewUrl(removedImage?.previewUrl);
+    setImages((current) => {
+      const updated = current.filter((_, i) => i !== index);
+      if (updated.length > 0 && !updated.some((im) => im.isPrimary)) {
+        updated[0] = { ...updated[0], isPrimary: true };
+      }
+      return updated;
+    });
   };
 
-  const handleImageChange = (index: number, field: string, value: any) => {
-    const updated = [...images];
+  const handleImageChange = (index: number, field: "imageUrl" | "altText" | "isPrimary", value: string | boolean) => {
     if (field === "isPrimary") {
-      updated.forEach((im, i) => {
-        im.isPrimary = i === index;
-      });
-    } else {
-      (updated[index] as any)[field] = value;
+      setImages((current) => current.map((image, i) => ({ ...image, isPrimary: i === index })));
+      return;
     }
-    setImages(updated);
+    setImages((current) => current.map((image, i) => i === index ? { ...image, [field]: value as string } : image));
+  };
+
+  const handleImageFileChange = async (index: number, file?: File) => {
+    if (!file || uploadingImageIndex !== null) return;
+    setError(null);
+    setUploadingImageIndex(index);
+
+    try {
+      const preparedImage = await prepareProductImage(file);
+      previewUrls.current.add(preparedImage.previewUrl);
+      revokePreviewUrl(images[index]?.previewUrl);
+      setImages((current) => current.map((image, i) => i === index
+        ? {
+            ...image,
+            imageUrl: "",
+            uploadFile: preparedImage.file,
+            previewUrl: preparedImage.previewUrl,
+          }
+        : image));
+    } catch (uploadError: unknown) {
+      setError(uploadError instanceof Error ? uploadError.message : "تعذر تجهيز الصورة.");
+    } finally {
+      setUploadingImageIndex(null);
+    }
+  };
+
+  const handleUseImageUrl = (index: number) => {
+    const image = images[index];
+    revokePreviewUrl(image?.previewUrl);
+    setImages((current) => current.map((value, i) => i === index
+      ? { ...value, imageUrl: "", uploadFile: undefined, previewUrl: undefined }
+      : value));
   };
 
   // Variant helpers
@@ -170,9 +228,23 @@ export default function AdminProductForm({ initialProduct }: AdminProductFormPro
       return;
     }
 
-    const validImages = images.filter((im) => im.imageUrl.trim());
+    if (uploadingImageIndex !== null) {
+      setError("يرجى الانتظار حتى ينتهي تجهيز الصورة.");
+      return;
+    }
+
+    const validImages = images.flatMap((image, index) => {
+      if (!image.uploadFile && !image.imageUrl.trim()) return [];
+      return [{
+        ...(image.id ? { id: image.id } : {}),
+        imageUrl: image.imageUrl,
+        altText: image.altText,
+        isPrimary: image.isPrimary,
+        ...(image.uploadFile ? { uploadKey: index } : {}),
+      }];
+    });
     if (validImages.length === 0) {
-      setError("يرجى إضافة صورة واحدة على الأقل للمنتج");
+      setError("يرجى إضافة صورة واحدة على الأقل من جهازك أو عبر رابط خارجي");
       return;
     }
 
@@ -186,27 +258,33 @@ export default function AdminProductForm({ initialProduct }: AdminProductFormPro
     try {
       const url = isEditing ? `/api/products/${initialProduct.id}` : "/api/products";
       const method = isEditing ? "PUT" : "POST";
+      const formData = new FormData();
+      formData.append("product", JSON.stringify({
+        nameAr,
+        nameEn,
+        slug,
+        descriptionAr,
+        descriptionEn,
+        price: parseInt(price, 10),
+        discountPrice: discountPrice ? parseInt(discountPrice, 10) : null,
+        categoryId: categoryId ? parseInt(categoryId, 10) : null,
+        gender,
+        status,
+        isFeatured,
+        isNewArrival,
+        isBestSeller,
+        images: validImages,
+        variants,
+      }));
+      images.forEach((image, index) => {
+        if (image.uploadFile) {
+          formData.append(`product-image-${index}`, image.uploadFile, image.uploadFile.name);
+        }
+      });
 
       const res = await fetch(url, {
         method,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          nameAr,
-          nameEn,
-          slug,
-          descriptionAr,
-          descriptionEn,
-          price: parseInt(price, 10),
-          discountPrice: discountPrice ? parseInt(discountPrice, 10) : null,
-          categoryId: categoryId ? parseInt(categoryId, 10) : null,
-          gender,
-          status,
-          isFeatured,
-          isNewArrival,
-          isBestSeller,
-          images: validImages,
-          variants,
-        }),
+        body: formData,
       });
 
       const data = await res.json();
@@ -244,8 +322,8 @@ export default function AdminProductForm({ initialProduct }: AdminProductFormPro
 
         <button
           type="submit"
-          disabled={saving}
-          className="px-5 py-2.5 bg-[#111111] hover:bg-black text-white text-xs font-bold rounded-xl transition flex items-center gap-1.5 shadow"
+          disabled={saving || uploadingImageIndex !== null}
+          className="px-5 py-2.5 bg-[#111111] hover:bg-black text-white text-xs font-bold rounded-xl transition flex items-center gap-1.5 shadow disabled:opacity-50"
         >
           {saving ? (
             <>
@@ -351,85 +429,134 @@ export default function AdminProductForm({ initialProduct }: AdminProductFormPro
             </div>
           </div>
 
-          {/* 2. Image Gallery Manager */}
+          {/* 2. Product image gallery */}
           <div className="bg-white rounded-2xl border border-[#e5e5e5] p-5 sm:p-6 shadow-xs space-y-4">
             <div className="flex items-center justify-between border-b border-[#e5e5e5] pb-2.5">
-              <h2 className="text-sm font-bold text-[#111111]">
-                2. صور المنتج (Gallery URLs)
-              </h2>
+              <h2 className="text-sm font-bold text-[#111111]">2. صور المنتج</h2>
               <button
                 type="button"
                 onClick={handleAddImage}
-                className="text-xs font-bold text-[#111111] hover:underline flex items-center gap-1"
+                disabled={uploadingImageIndex !== null}
+                className="text-xs font-bold text-[#111111] hover:underline flex items-center gap-1 disabled:opacity-50"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>إضافة رابط صورة</span>
+                <span>إضافة صورة</span>
               </button>
             </div>
+            <p className="text-xs text-[#858585]">
+              اختر صورة من هاتفك أو حاسوبك، أو أضف رابطاً خارجياً اختيارياً. تُضغط الملفات (حتى 600 كيلوبايت للصورة) وتُحفظ في قاعدة بيانات المتجر عند حفظ المنتج.
+            </p>
 
             <div className="space-y-3">
-              {images.map((img, idx) => (
-                <div
-                  key={idx}
-                  className="p-3 bg-[#fafafa] rounded-xl border border-[#e5e5e5] flex flex-col sm:flex-row items-center gap-3"
-                >
-                  <div className="w-14 h-16 relative bg-zinc-200 rounded-lg overflow-hidden shrink-0 border border-zinc-300">
-                    {img.imageUrl ? (
-                      <Image
-                        src={img.imageUrl}
-                        alt="معاينة"
-                        fill
-                        className="object-cover"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center text-zinc-400">
-                        <ImageIcon className="w-5 h-5" />
+              {images.map((img, idx) => {
+                const hasStoredUpload = !img.uploadFile && img.imageUrl.startsWith("/api/product-images/");
+                const previewSource = img.previewUrl || img.imageUrl;
+                const isUploading = uploadingImageIndex === idx;
+
+                return (
+                  <div
+                    key={idx}
+                    className="p-3 bg-[#fafafa] rounded-xl border border-[#e5e5e5] flex flex-col sm:flex-row items-center gap-3"
+                  >
+                    <div className="w-14 h-16 relative bg-zinc-200 rounded-lg overflow-hidden shrink-0 border border-zinc-300">
+                      {previewSource ? (
+                        <Image
+                          src={previewSource}
+                          alt="معاينة"
+                          fill
+                          unoptimized
+                          className="object-cover"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center text-zinc-400">
+                          <ImageIcon className="w-5 h-5" />
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex-1 w-full space-y-2">
+                      {img.uploadFile ? (
+                        <p className="text-xs text-emerald-700" dir="auto">
+                          {img.uploadFile.name} — جاهزة للحفظ مع المنتج
+                        </p>
+                      ) : hasStoredUpload ? (
+                        <p className="text-xs text-emerald-700">صورة محفوظة في قاعدة بيانات المتجر</p>
+                      ) : (
+                        <input
+                          type="url"
+                          value={img.imageUrl}
+                          onChange={(e) => handleImageChange(idx, "imageUrl", e.target.value)}
+                          placeholder="رابط صورة خارجي (اختياري)"
+                          dir="ltr"
+                          className="w-full px-3 py-1.5 text-xs font-mono rounded border border-[#e5e5e5] bg-white outline-none focus:border-[#111111]"
+                        />
+                      )}
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-white bg-[#111111] rounded-lg cursor-pointer hover:bg-[#333] transition">
+                          {isUploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ImageIcon className="w-3.5 h-3.5" />}
+                          <span>{isUploading ? "جاري تجهيز الصورة..." : img.uploadFile || hasStoredUpload ? "اختيار صورة أخرى" : "اختيار صورة من الجهاز"}</span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            aria-label={`اختيار صورة المنتج ${idx + 1}`}
+                            disabled={uploadingImageIndex !== null || saving}
+                            onChange={(event) => {
+                              const file = event.currentTarget.files?.[0];
+                              event.currentTarget.value = "";
+                              void handleImageFileChange(idx, file);
+                            }}
+                            className="sr-only"
+                          />
+                        </label>
+                        {(img.uploadFile || hasStoredUpload) && (
+                          <button
+                            type="button"
+                            onClick={() => handleUseImageUrl(idx)}
+                            disabled={uploadingImageIndex !== null || saving}
+                            className="px-2 py-1 text-xs text-[#555] underline disabled:opacity-50"
+                          >
+                            استخدام رابط خارجي بدلاً منها
+                          </button>
+                        )}
                       </div>
-                    )}
-                  </div>
 
-                  <div className="flex-1 w-full space-y-1">
-                    <input
-                      type="url"
-                      value={img.imageUrl}
-                      onChange={(e) => handleImageChange(idx, "imageUrl", e.target.value)}
-                      placeholder="https://images.pexels.com/... أو رابط الصورة المباشر"
-                      dir="ltr"
-                      className="w-full px-3 py-1.5 text-xs font-mono rounded border border-[#e5e5e5] bg-white outline-none focus:border-[#111111]"
-                    />
-                    <input
-                      type="text"
-                      value={img.altText}
-                      onChange={(e) => handleImageChange(idx, "altText", e.target.value)}
-                      placeholder="نص وصفي للصورة (مثال: صورة الهودي من الأمام)"
-                      className="w-full px-3 py-1 text-xs rounded border border-[#e5e5e5] bg-white outline-none"
-                    />
-                  </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    <label className="flex items-center gap-1 text-xs text-[#555] cursor-pointer">
                       <input
-                        type="radio"
-                        name="primaryImage"
-                        checked={img.isPrimary}
-                        onChange={() => handleImageChange(idx, "isPrimary", true)}
+                        type="text"
+                        value={img.altText}
+                        onChange={(e) => handleImageChange(idx, "altText", e.target.value)}
+                        placeholder="نص وصفي للصورة (مثال: صورة الهودي من الأمام)"
+                        className="w-full px-3 py-1 text-xs rounded border border-[#e5e5e5] bg-white outline-none"
                       />
-                      <span>الرئيسية</span>
-                    </label>
+                    </div>
 
-                    {images.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveImage(idx)}
-                        className="p-1.5 text-red-500 hover:text-red-700 hover:bg-red-50 rounded"
-                        title="حذف"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    )}
+                    <div className="flex items-center gap-2 shrink-0">
+                      <label className="flex items-center gap-1 text-xs text-[#555] cursor-pointer">
+                        <input
+                          type="radio"
+                          name="primaryImage"
+                          checked={img.isPrimary}
+                          onChange={() => handleImageChange(idx, "isPrimary", true)}
+                        />
+                        <span>الرئيسية</span>
+                      </label>
+
+                      {images.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveImage(idx)}
+                          disabled={uploadingImageIndex !== null || saving}
+                          className="p-1.5 text-red-500 hover:text-red-700 hover:bg-red-50 rounded disabled:opacity-50"
+                          title="حذف"
+                          aria-label={`حذف الصورة ${idx + 1}`}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 
@@ -652,7 +779,7 @@ export default function AdminProductForm({ initialProduct }: AdminProductFormPro
             </h2>
 
             <label className="flex items-center justify-between p-2 rounded-lg hover:bg-[#fafafa] cursor-pointer">
-              <span className="text-xs font-bold text-[#111111]">عرض في "وصل حديثاً"</span>
+              <span className="text-xs font-bold text-[#111111]">عرض في &quot;وصل حديثاً&quot;</span>
               <input
                 type="checkbox"
                 checked={isNewArrival}
@@ -662,7 +789,7 @@ export default function AdminProductForm({ initialProduct }: AdminProductFormPro
             </label>
 
             <label className="flex items-center justify-between p-2 rounded-lg hover:bg-[#fafafa] cursor-pointer">
-              <span className="text-xs font-bold text-[#111111]">عرض في "الأكثر مبيعاً"</span>
+              <span className="text-xs font-bold text-[#111111]">عرض في &quot;الأكثر مبيعاً&quot;</span>
               <input
                 type="checkbox"
                 checked={isBestSeller}

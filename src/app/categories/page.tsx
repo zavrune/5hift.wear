@@ -7,7 +7,7 @@ import Header from "@/components/Header";
 import AnnouncementBar from "@/components/AnnouncementBar";
 import Footer from "@/components/Footer";
 import { ArrowLeft, Layers } from "lucide-react";
-import { asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 
 export const revalidate = 0;
 
@@ -23,7 +23,7 @@ export default async function CategoriesPage() {
       productCount: sql<number>`count(${products.id})::int`,
     })
     .from(categories)
-    .leftJoin(products, eq(categories.id, products.categoryId))
+    .leftJoin(products, and(eq(categories.id, products.categoryId), eq(products.status, "active")))
     .groupBy(categories.id)
     .orderBy(asc(categories.displayOrder));
 

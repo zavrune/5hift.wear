@@ -64,7 +64,7 @@ export default function Footer() {
             </p>
             <div className="flex items-center gap-3 pt-2">
               <a
-                href="https://instagram.com/5hift.dz"
+                href={settings?.instagramUrl || "https://instagram.com/5hift.dz"}
                 target="_blank"
                 rel="noreferrer"
                 className="w-9 h-9 rounded-full bg-[#222] hover:bg-white hover:text-black flex items-center justify-center transition"

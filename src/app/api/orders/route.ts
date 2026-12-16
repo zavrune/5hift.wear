@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/db";
 import { orders, orderItems, products, productVariants, wilayas, customers } from "@/db/schema";
 import { getAdminSession } from "@/lib/auth";
+import { validateVariantOrder } from "@/lib/order-validation";
 import { and, desc, eq, gte, ilike, lte, or, sql } from "drizzle-orm";
 
 export async function GET(request: Request) {
@@ -153,14 +154,14 @@ export async function POST(request: Request) {
       )
       .limit(1);
 
-    if (variant && variant.stock < parsedQty) {
-      return NextResponse.json(
-        {
-          error: `عذراً، الكمية المتوفرة حالياً في هذا المقاس واللون هي ${variant.stock} فقط`,
-        },
-        { status: 400 }
-      );
+    const variantValidation = validateVariantOrder(variant, parsedQty);
+    if (!variantValidation.ok) {
+      const error = variantValidation.reason === "missing"
+        ? "المقاس واللون المختاران غير متوفرين لهذا المنتج"
+        : `عذراً، الكمية المتوفرة حالياً في هذا المقاس واللون هي ${variantValidation.availableStock} فقط`;
+      return NextResponse.json({ error }, { status: 400 });
     }
+    const selectedVariant = variantValidation.variant;
 
     // Fetch Wilaya
     const parsedWilayaCode = parseInt(wilayaCode, 10);
@@ -228,11 +229,11 @@ export async function POST(request: Request) {
     await db.insert(orderItems).values({
       orderId: createdOrder.id,
       productId: product.id,
-      variantId: variant ? variant.id : null,
+      variantId: selectedVariant.id,
       productNameAr: product.nameAr,
       productNameEn: product.nameEn,
       colorName: color,
-      colorHex: variant ? variant.colorHex : "#111111",
+      colorHex: selectedVariant.colorHex,
       size: size,
       price: unitPrice,
       quantity: parsedQty,

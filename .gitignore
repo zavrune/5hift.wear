@@ -2,3 +2,9 @@
 .env
 .env.*
 !.env.example
+
+# Local dependencies and generated Next.js / TypeScript files
+node_modules/
+.next/
+next-env.d.ts
+*.tsbuildinfo

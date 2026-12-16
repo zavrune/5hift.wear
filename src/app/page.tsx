@@ -1,7 +1,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { db } from "@/db";
-import { products, categories, productImages, productVariants, storeSettings } from "@/db/schema";
+import { productImageColumns, products, categories, productImages, productVariants, storeSettings } from "@/db/schema";
 import Header from "@/components/Header";
 import AnnouncementBar from "@/components/AnnouncementBar";
 import Footer from "@/components/Footer";
@@ -16,7 +16,7 @@ import {
   ShoppingBag,
   ExternalLink,
 } from "lucide-react";
-import { desc, eq, or, sql } from "drizzle-orm";
+import { desc, eq, sql } from "drizzle-orm";
 
 export const revalidate = 0; // Dynamic server component
 
@@ -42,7 +42,6 @@ export default async function HomePage() {
       discountPrice: products.discountPrice,
       categoryId: products.categoryId,
       categoryNameAr: categories.nameAr,
-      gender: products.gender,
       isFeatured: products.isFeatured,
       isNewArrival: products.isNewArrival,
       isBestSeller: products.isBestSeller,
@@ -59,7 +58,7 @@ export default async function HomePage() {
   let variants: any[] = [];
   if (productIds.length > 0) {
     images = await db
-      .select()
+      .select(productImageColumns)
       .from(productImages)
       .where(sql`${productImages.productId} IN ${productIds}`)
       .orderBy(productImages.displayOrder);
@@ -79,12 +78,6 @@ export default async function HomePage() {
   // Filter sections
   const newArrivals = productsWithDetails.filter((p) => p.isNewArrival).slice(0, 4);
   const bestSellers = productsWithDetails.filter((p) => p.isBestSeller).slice(0, 4);
-  const menCollection = productsWithDetails
-    .filter((p) => p.gender === "men" || p.gender === "unisex")
-    .slice(0, 4);
-  const womenCollection = productsWithDetails
-    .filter((p) => p.gender === "women" || p.gender === "unisex")
-    .slice(0, 4);
 
   // Instagram Style Gallery photos
   const igGallery = [
@@ -151,19 +144,6 @@ export default async function HomePage() {
                     <ArrowLeft className="w-4 h-4 group-hover:-translate-x-1 transition" />
                   </Link>
 
-                  <Link
-                    href="/collection/men"
-                    className="px-6 py-3.5 border border-white/30 text-white hover:border-white hover:bg-white/5 text-sm font-semibold rounded-lg transition"
-                  >
-                    تشكيلة الرجال
-                  </Link>
-
-                  <Link
-                    href="/collection/women"
-                    className="px-6 py-3.5 border border-white/30 text-white hover:border-white hover:bg-white/5 text-sm font-semibold rounded-lg transition"
-                  >
-                    تشكيلة النساء
-                  </Link>
                 </div>
 
                 {/* Hero Highlights */}
@@ -311,62 +291,6 @@ export default async function HomePage() {
                 </Link>
               </div>
             </div>
-          </div>
-        </section>
-
-        {/* MEN'S COLLECTION SHOWCASE */}
-        <section className="py-16 sm:py-24 bg-[#f9f9f9] border-y border-[#e5e5e5]">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div className="flex flex-col sm:flex-row items-start sm:items-end justify-between mb-10 gap-4">
-              <div>
-                <span className="text-xs font-bold text-[#858585] uppercase tracking-widest font-mono">
-                  MEN'S WARDROBE
-                </span>
-                <h2 className="text-2xl sm:text-3xl font-black text-[#111111] mt-1">
-                  تشكيلة الرجال
-                </h2>
-              </div>
-              <Link
-                href="/collection/men"
-                className="text-xs sm:text-sm font-bold text-[#111111] hover:text-[#858585] flex items-center gap-1 group"
-              >
-                <span>عرض تشكيلة الرجال كاملة</span>
-                <ArrowLeft className="w-4 h-4 group-hover:-translate-x-1 transition" />
-              </Link>
-            </div>
-
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 sm:gap-6">
-              {menCollection.map((product) => (
-                <ProductCard key={product.id} product={product} />
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* WOMEN'S COLLECTION SHOWCASE */}
-        <section className="py-16 sm:py-24 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex flex-col sm:flex-row items-start sm:items-end justify-between mb-10 gap-4">
-            <div>
-              <span className="text-xs font-bold text-[#858585] uppercase tracking-widest font-mono">
-                WOMEN'S STREETWEAR
-              </span>
-              <h2 className="text-2xl sm:text-3xl font-black text-[#111111] mt-1">
-                تشكيلة النساء
-              </h2>
-            </div>
-            <Link
-              href="/collection/women"
-              className="text-xs sm:text-sm font-bold text-[#111111] hover:text-[#858585] flex items-center gap-1 group"
-            >
-              <span>عرض تشكيلة النساء كاملة</span>
-              <ArrowLeft className="w-4 h-4 group-hover:-translate-x-1 transition" />
-            </Link>
-          </div>
-
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 sm:gap-6">
-            {womenCollection.map((product) => (
-              <ProductCard key={product.id} product={product} />
-            ))}
           </div>
         </section>
 
