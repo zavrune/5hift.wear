@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import { db } from "@/db";
-import { products, productImages, productVariants, categories } from "@/db/schema";
+import { productImageColumns, products, productImages, productVariants, categories } from "@/db/schema";
 import { getAdminSession } from "@/lib/auth";
-import { eq, or } from "drizzle-orm";
+import { ProductImageInputError, prepareProductImageRows } from "@/lib/product-image-storage";
+import { ProductRequestError, readProductRequest } from "@/lib/product-request";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 
 export async function GET(
   _request: Request,
@@ -52,7 +54,7 @@ export async function GET(
     }
 
     const images = await db
-      .select()
+      .select(productImageColumns)
       .from(productImages)
       .where(eq(productImages.productId, product.id))
       .orderBy(productImages.displayOrder);
@@ -92,7 +94,7 @@ export async function PUT(
   }
 
   try {
-    const body = await request.json();
+    const { body, imageFiles } = await readProductRequest(request);
     const {
       nameAr,
       nameEn,
@@ -111,64 +113,131 @@ export async function PUT(
       variants,
     } = body;
 
-    const [updatedProduct] = await db
-      .update(products)
-      .set({
-        nameAr: nameAr.trim(),
-        nameEn: nameEn.trim(),
-        slug: slug.toLowerCase().trim(),
-        descriptionAr: descriptionAr?.trim() || null,
-        descriptionEn: descriptionEn?.trim() || null,
-        price: parseInt(price, 10),
-        discountPrice: discountPrice ? parseInt(discountPrice, 10) : null,
-        categoryId: categoryId ? parseInt(categoryId, 10) : null,
-        gender: gender || "unisex",
-        status: status || "active",
-        isFeatured: Boolean(isFeatured),
-        isNewArrival: Boolean(isNewArrival),
-        isBestSeller: Boolean(isBestSeller),
-        updatedAt: new Date(),
-      })
-      .where(eq(products.id, productId))
-      .returning();
-
-    // Update images if provided
-    if (images && Array.isArray(images)) {
-      await db.delete(productImages).where(eq(productImages.productId, productId));
-      for (let i = 0; i < images.length; i++) {
-        const img = images[i];
-        if (img.imageUrl?.trim()) {
-          await db.insert(productImages).values({
-            productId: productId,
-            imageUrl: img.imageUrl.trim(),
-            altText: img.altText?.trim() || updatedProduct.nameAr,
-            displayOrder: i,
-            isPrimary: i === 0 || Boolean(img.isPrimary),
-          });
-        }
-      }
+    if (typeof nameAr !== "string" || !nameAr.trim() || typeof nameEn !== "string" || !nameEn.trim() || typeof slug !== "string" || !slug.trim() || !price) {
+      return NextResponse.json({ error: "يرجى ملء الحقول الأساسية المطلوبة" }, { status: 400 });
     }
 
-    // Update variants if provided
-    if (variants && Array.isArray(variants)) {
-      await db.delete(productVariants).where(eq(productVariants.productId, productId));
-      for (const v of variants) {
-        if (v.size && v.colorNameAr) {
-          await db.insert(productVariants).values({
-            productId: productId,
-            colorNameAr: v.colorNameAr.trim(),
-            colorNameEn: v.colorNameEn?.trim() || v.colorNameAr.trim(),
-            colorHex: v.colorHex || "#111111",
-            size: v.size.trim(),
-            stock: parseInt(v.stock, 10) || 0,
-            sku: v.sku?.trim() || `5H-${productId}-${v.size}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`,
-          });
+    if (images === undefined && imageFiles.size > 0) {
+      throw new ProductImageInputError("ملفات الصور مرفقة دون بيانات صور المنتج.");
+    }
+    const imageRows = images === undefined
+      ? undefined
+      : await prepareProductImageRows(images, imageFiles, nameAr, true);
+
+    const updatedProduct = await db.transaction(async (tx) => {
+      const [updated] = await tx
+        .update(products)
+        .set({
+          nameAr: nameAr.trim(),
+          nameEn: nameEn.trim(),
+          slug: slug.toLowerCase().trim(),
+          descriptionAr: descriptionAr?.trim() || null,
+          descriptionEn: descriptionEn?.trim() || null,
+          price: parseInt(price, 10),
+          discountPrice: discountPrice ? parseInt(discountPrice, 10) : null,
+          categoryId: categoryId ? parseInt(categoryId, 10) : null,
+          gender: gender || "unisex",
+          status: status || "active",
+          isFeatured: Boolean(isFeatured),
+          isNewArrival: Boolean(isNewArrival),
+          isBestSeller: Boolean(isBestSeller),
+          updatedAt: new Date(),
+        })
+        .where(eq(products.id, productId))
+        .returning();
+
+      if (!updated) return null;
+
+      if (imageRows) {
+        const existingImages = await tx
+          .select({
+            id: productImages.id,
+            imageUrl: productImages.imageUrl,
+            hasImageData: sql<boolean>`${productImages.imageData} IS NOT NULL`,
+          })
+          .from(productImages)
+          .where(eq(productImages.productId, productId));
+        const existingById = new Map(existingImages.map((image) => [image.id, image]));
+        const retainedImageIds = new Set<number>();
+
+        for (const image of imageRows) {
+          if (image.id !== undefined) {
+            const existingImage = existingById.get(image.id);
+            if (!existingImage) {
+              throw new ProductImageInputError("إحدى الصور لا تنتمي إلى هذا المنتج.");
+            }
+            if (
+              image.imageUrl.startsWith("/api/product-images/") &&
+              (existingImage.imageUrl !== image.imageUrl || !existingImage.hasImageData)
+            ) {
+              throw new ProductImageInputError("تعذر التحقق من الصورة المحفوظة لهذا المنتج.");
+            }
+
+            retainedImageIds.add(image.id);
+            await tx
+              .update(productImages)
+              .set({
+                imageUrl: image.imageUrl,
+                altText: image.altText,
+                displayOrder: image.displayOrder,
+                isPrimary: image.isPrimary,
+                ...(image.imageData === undefined
+                  ? {}
+                  : { imageData: image.imageData, contentType: image.contentType ?? null }),
+              })
+              .where(and(eq(productImages.id, image.id), eq(productImages.productId, productId)));
+          } else {
+            await tx.insert(productImages).values({
+              productId,
+              imageUrl: image.imageUrl,
+              imageData: image.imageData ?? null,
+              contentType: image.contentType ?? null,
+              altText: image.altText,
+              displayOrder: image.displayOrder,
+              isPrimary: image.isPrimary,
+            });
+          }
+        }
+
+        const removedImageIds = existingImages
+          .map((image) => image.id)
+          .filter((imageId) => !retainedImageIds.has(imageId));
+        if (removedImageIds.length > 0) {
+          await tx
+            .delete(productImages)
+            .where(and(eq(productImages.productId, productId), inArray(productImages.id, removedImageIds)));
         }
       }
+
+      if (variants && Array.isArray(variants)) {
+        await tx.delete(productVariants).where(eq(productVariants.productId, productId));
+        for (const variant of variants) {
+          if (variant.size && variant.colorNameAr) {
+            await tx.insert(productVariants).values({
+              productId,
+              colorNameAr: variant.colorNameAr.trim(),
+              colorNameEn: variant.colorNameEn?.trim() || variant.colorNameAr.trim(),
+              colorHex: variant.colorHex || "#111111",
+              size: variant.size.trim(),
+              stock: parseInt(variant.stock, 10) || 0,
+              sku: variant.sku?.trim() || `5H-${productId}-${variant.size}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`,
+            });
+          }
+        }
+      }
+
+      return updated;
+    });
+
+    if (!updatedProduct) {
+      return NextResponse.json({ error: "المنتج غير موجود" }, { status: 404 });
     }
 
     return NextResponse.json({ success: true, product: updatedProduct });
   } catch (err: any) {
+    if (err instanceof ProductRequestError || err instanceof ProductImageInputError) {
+      return NextResponse.json({ error: err.message }, { status: 400 });
+    }
     console.error("Update product error:", err);
     if (err?.code === "23505") {
       return NextResponse.json({ error: "الاسم المستعار (slug) مستخدم بالفعل" }, { status: 400 });

@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { db } from "@/db";
-import { categories, products, productImages, productVariants } from "@/db/schema";
+import { productImageColumns, categories, products, productImages, productVariants } from "@/db/schema";
 import Header from "@/components/Header";
 import AnnouncementBar from "@/components/AnnouncementBar";
 import Footer from "@/components/Footer";
@@ -56,7 +56,7 @@ export default async function CategoryDetailPage({ params }: PageProps) {
 
   if (pIds.length > 0) {
     images = await db
-      .select()
+      .select(productImageColumns)
       .from(productImages)
       .where(sql`${productImages.productId} IN ${pIds}`)
       .orderBy(productImages.displayOrder);

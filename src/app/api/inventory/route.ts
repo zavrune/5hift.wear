@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { db } from "@/db";
-import { productVariants, products, productImages } from "@/db/schema";
+import { productImageColumns, productVariants, products, productImages } from "@/db/schema";
 import { getAdminSession } from "@/lib/auth";
 import { eq, sql } from "drizzle-orm";
 
@@ -41,7 +41,7 @@ export async function GET(request: Request) {
     let images: any[] = [];
     if (productIds.length > 0) {
       images = await db
-        .select()
+        .select(productImageColumns)
         .from(productImages)
         .where(sql`${productImages.productId} IN ${productIds}`);
     }

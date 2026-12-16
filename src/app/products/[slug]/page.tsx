@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { db } from "@/db";
-import { products, productImages, productVariants, categories } from "@/db/schema";
+import { productImageColumns, products, productImages, productVariants, categories } from "@/db/schema";
 import Header from "@/components/Header";
 import AnnouncementBar from "@/components/AnnouncementBar";
 import Footer from "@/components/Footer";
@@ -86,7 +86,7 @@ export default async function ProductDetailPage({ params }: PageProps) {
 
   // Images & Variants
   const images = await db
-    .select()
+    .select(productImageColumns)
     .from(productImages)
     .where(eq(productImages.productId, product.id))
     .orderBy(productImages.displayOrder);
@@ -119,7 +119,7 @@ export default async function ProductDetailPage({ params }: PageProps) {
   let relatedImages: any[] = [];
   if (relatedIds.length > 0) {
     relatedImages = await db
-      .select()
+      .select(productImageColumns)
       .from(productImages)
       .where(sql`${productImages.productId} IN ${relatedIds}`);
   }

@@ -31,7 +31,8 @@ test("legacy PBKDF2 hashes verify and are marked for one-time upgrade", async ()
 test("session tokens require the environment secret and reject tampering", () => {
   const token = signSession(23, "operator");
   assert.deepEqual(verifySession(token), { adminId: 23, username: "operator" });
-  assert.equal(verifySession(`${token.slice(0, -1)}0`), null);
+  const tamperedToken = `${token.slice(0, -1)}${token.endsWith("0") ? "1" : "0"}`;
+  assert.equal(verifySession(tamperedToken), null);
   const previous = process.env.ADMIN_SESSION_SECRET;
   delete process.env.ADMIN_SESSION_SECRET;
   assert.throws(() => signSession(23, "operator"), /ADMIN_SESSION_SECRET/);

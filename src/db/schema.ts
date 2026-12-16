@@ -1,5 +1,9 @@
-import { pgTable, serial, varchar, text, integer, boolean, timestamp } from "drizzle-orm/pg-core";
+import { pgTable, serial, varchar, text, integer, boolean, timestamp, customType } from "drizzle-orm/pg-core";
 import { relations } from "drizzle-orm";
+
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({
+  dataType: () => "bytea",
+});
 
 export const adminUsers = pgTable("admin_users", {
   id: serial("id").primaryKey(),
@@ -45,10 +49,22 @@ export const productImages = pgTable("product_images", {
   id: serial("id").primaryKey(),
   productId: integer("product_id").references(() => products.id, { onDelete: "cascade" }).notNull(),
   imageUrl: text("image_url").notNull(),
+  imageData: bytea("image_data"),
+  contentType: varchar("content_type", { length: 50 }),
   altText: varchar("alt_text", { length: 255 }),
   displayOrder: integer("display_order").default(0).notNull(),
   isPrimary: boolean("is_primary").default(false).notNull(),
 });
+
+// Keep image bytes out of storefront/admin listing queries; uploaded files are served by their image URL.
+export const productImageColumns = {
+  id: productImages.id,
+  productId: productImages.productId,
+  imageUrl: productImages.imageUrl,
+  altText: productImages.altText,
+  displayOrder: productImages.displayOrder,
+  isPrimary: productImages.isPrimary,
+};
 
 export const productVariants = pgTable("product_variants", {
   id: serial("id").primaryKey(),

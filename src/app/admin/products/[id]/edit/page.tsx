@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { db } from "@/db";
-import { products, productImages, productVariants } from "@/db/schema";
+import { productImageColumns, products, productImages, productVariants } from "@/db/schema";
 import AdminProductForm from "@/components/AdminProductForm";
 import { eq } from "drizzle-orm";
 import { getAdminSession } from "@/lib/auth";
@@ -33,7 +33,7 @@ export default async function EditProductPage({ params }: PageProps) {
   }
 
   const images = await db
-    .select()
+    .select(productImageColumns)
     .from(productImages)
     .where(eq(productImages.productId, product.id))
     .orderBy(productImages.displayOrder);
