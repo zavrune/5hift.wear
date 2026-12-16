@@ -11,6 +11,7 @@ import {
   customers,
 } from "./schema";
 import { ALGERIA_WILAYAS } from "../lib/algeria-data";
+import { DEFAULT_STORE_CONTACT } from "../lib/store-contact";
 import { count, eq } from "drizzle-orm";
 
 export async function runSeed() {
@@ -23,8 +24,8 @@ export async function runSeed() {
     await db.insert(storeSettings).values({
       storeName: "5HIFT",
       tagline: "SHIFT YOUR STYLE.",
-      phone: "0550 88 12 34",
-      whatsappNumber: "0550881234",
+      phone: DEFAULT_STORE_CONTACT.phone,
+      whatsappNumber: DEFAULT_STORE_CONTACT.whatsappNumber,
       instagramUrl: "https://instagram.com/5hift.dz",
       announcementBar: "توصيل سريع لكافة الـ 58 ولاية جزائرية 🇩🇿 | الدفع عند الاستلام بعد المعاينة",
       announcementActive: true,

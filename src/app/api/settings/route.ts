@@ -1,20 +1,37 @@
 import { NextResponse } from "next/server";
+import { asc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { storeSettings } from "@/db/schema";
 import { getAdminSession } from "@/lib/auth";
-import { eq } from "drizzle-orm";
+import { DEFAULT_STORE_CONTACT } from "@/lib/store-contact";
+
+export const dynamic = "force-dynamic";
+
+const NO_STORE_HEADERS = {
+  "Cache-Control": "private, no-store, max-age=0, must-revalidate",
+};
+
+function jsonNoStore(body: unknown, status = 200) {
+  return NextResponse.json(body, { status, headers: NO_STORE_HEADERS });
+}
 
 export async function GET() {
   try {
-    const [settings] = await db.select().from(storeSettings).limit(1);
+    // Use the same canonical row as PUT if old deployments left duplicate rows.
+    const [settings] = await db
+      .select()
+      .from(storeSettings)
+      .orderBy(asc(storeSettings.id))
+      .limit(1);
+
     if (!settings) {
-      return NextResponse.json({
+      return jsonNoStore({
         persisted: false,
         settings: {
           storeName: "5HIFT",
           tagline: "SHIFT YOUR STYLE.",
-          phone: "0550 88 12 34",
-          whatsappNumber: "0550881234",
+          phone: DEFAULT_STORE_CONTACT.phone,
+          whatsappNumber: DEFAULT_STORE_CONTACT.whatsappNumber,
           instagramUrl: "https://instagram.com/5hift.dz",
           announcementBar: "توصيل سريع لكافة الـ 58 ولاية جزائرية 🇩🇿 | الدفع عند الاستلام بعد المعاينة",
           announcementActive: true,
@@ -24,17 +41,18 @@ export async function GET() {
         },
       });
     }
-    return NextResponse.json({ persisted: true, settings });
+
+    return jsonNoStore({ persisted: true, settings });
   } catch (err) {
     console.error("Fetch settings error:", err);
-    return NextResponse.json({ error: "Failed to fetch settings" }, { status: 500 });
+    return jsonNoStore({ error: "Failed to fetch settings" }, 500);
   }
 }
 
 export async function PUT(request: Request) {
   const admin = await getAdminSession();
   if (!admin) {
-    return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
+    return jsonNoStore({ error: "غير مصرح" }, 401);
   }
 
   try {
@@ -52,7 +70,11 @@ export async function PUT(request: Request) {
       currency,
     } = body;
 
-    const [existing] = await db.select().from(storeSettings).limit(1);
+    const [existing] = await db
+      .select()
+      .from(storeSettings)
+      .orderBy(asc(storeSettings.id))
+      .limit(1);
 
     if (existing) {
       const [updated] = await db
@@ -73,28 +95,28 @@ export async function PUT(request: Request) {
         .where(eq(storeSettings.id, existing.id))
         .returning();
 
-      return NextResponse.json({ success: true, settings: updated });
-    } else {
-      const [created] = await db
-        .insert(storeSettings)
-        .values({
-          storeName: storeName || "5HIFT",
-          tagline: tagline || "SHIFT YOUR STYLE.",
-          phone: phone || "0550 88 12 34",
-          whatsappNumber: whatsappNumber || "0550881234",
-          instagramUrl: instagramUrl || "https://instagram.com/5hift.dz",
-          announcementBar: announcementBar || "توصيل سريع لكافة الـ 58 ولاية جزائرية",
-          announcementActive: announcementActive !== undefined ? Boolean(announcementActive) : true,
-          heroHeadline: heroHeadline || "SHIFT YOUR STYLE",
-          heroSubheadline: heroSubheadline || "أحدث تصاميم الستريتوير",
-          currency: currency || "د.ج",
-        })
-        .returning();
-
-      return NextResponse.json({ success: true, settings: created });
+      return jsonNoStore({ success: true, settings: updated });
     }
+
+    const [created] = await db
+      .insert(storeSettings)
+      .values({
+        storeName: storeName || "5HIFT",
+        tagline: tagline || "SHIFT YOUR STYLE.",
+        phone: phone || DEFAULT_STORE_CONTACT.phone,
+        whatsappNumber: whatsappNumber || DEFAULT_STORE_CONTACT.whatsappNumber,
+        instagramUrl: instagramUrl || "https://instagram.com/5hift.dz",
+        announcementBar: announcementBar || "توصيل سريع لكافة الـ 58 ولاية جزائرية",
+        announcementActive: announcementActive !== undefined ? Boolean(announcementActive) : true,
+        heroHeadline: heroHeadline || "SHIFT YOUR STYLE",
+        heroSubheadline: heroSubheadline || "أحدث تصاميم الستريتوير",
+        currency: currency || "د.ج",
+      })
+      .returning();
+
+    return jsonNoStore({ success: true, settings: created });
   } catch (err) {
     console.error("Update settings error:", err);
-    return NextResponse.json({ error: "فشل تحديث إعدادات المتجر" }, { status: 500 });
+    return jsonNoStore({ error: "فشل تحديث إعدادات المتجر" }, 500);
   }
 }
