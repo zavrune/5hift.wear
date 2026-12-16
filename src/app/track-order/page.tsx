@@ -5,6 +5,8 @@ import { useSearchParams } from "next/navigation";
 import Header from "@/components/Header";
 import AnnouncementBar from "@/components/AnnouncementBar";
 import Footer from "@/components/Footer";
+import { useStoreContactSettings } from "@/hooks/useStoreContactSettings";
+import { getWhatsAppHref } from "@/lib/store-contact";
 import {
   PackageCheck,
   Search,
@@ -25,6 +27,7 @@ function TrackOrderContent() {
   const searchParams = useSearchParams();
   const initialOrder = searchParams.get("order") || "";
   const initialPhone = searchParams.get("phone") || "";
+  const storeContact = useStoreContactSettings();
 
   const [orderNumber, setOrderNumber] = useState(initialOrder);
   const [phone, setPhone] = useState(initialPhone);
@@ -95,6 +98,12 @@ function TrackOrderContent() {
   };
 
   const currentStep = orderData ? getStatusStep(orderData.status) : 0;
+  const supportWhatsAppHref = orderData
+    ? getWhatsAppHref(
+        storeContact?.whatsappNumber,
+        `مرحباً 5HIFT، أود الاستفسار عن طلبيتي رقم ${orderData.orderNumber}`,
+      )
+    : null;
 
   return (
     <div className="min-h-screen flex flex-col bg-[#f9f9f9]">
@@ -287,17 +296,17 @@ function TrackOrderContent() {
               {/* Help & WhatsApp */}
               <div className="p-4 bg-zinc-100 flex flex-wrap items-center justify-between gap-3 text-xs">
                 <span className="text-[#555]">هل ترغب في تعديل موعد الاستلام أو المقاس؟</span>
-                <a
-                  href={`https://wa.me/213550881234?text=${encodeURIComponent(
-                    `مرحباً 5HIFT، أود الاستفسار عن طلبيتي رقم ${orderData.orderNumber}`
-                  )}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="px-3.5 py-1.5 bg-emerald-600 text-white rounded-lg font-bold flex items-center gap-1.5 hover:bg-emerald-700 transition"
-                >
-                  <MessageSquare className="w-3.5 h-3.5" />
-                  <span>تواصل عبر واتساب</span>
-                </a>
+                {supportWhatsAppHref && (
+                  <a
+                    href={supportWhatsAppHref}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-3.5 py-1.5 bg-emerald-600 text-white rounded-lg font-bold flex items-center gap-1.5 hover:bg-emerald-700 transition"
+                  >
+                    <MessageSquare className="w-3.5 h-3.5" />
+                    <span>تواصل عبر واتساب</span>
+                  </a>
+                )}
               </div>
             </div>
           )}

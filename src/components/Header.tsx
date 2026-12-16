@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Search, Menu, X, PackageCheck, PhoneCall, Shield, ChevronDown } from "lucide-react";
+import { Search, Menu, X, PackageCheck, PhoneCall, ChevronDown } from "lucide-react";
 import SearchModal from "./SearchModal";
 
 export default function Header() {
@@ -176,14 +176,6 @@ export default function Header() {
                   >
                     <PhoneCall className="w-4 h-4 text-[#858585]" />
                     <span>اتصل بنا / خدمة الزبائن</span>
-                  </Link>
-                  <Link
-                    href="/admin"
-                    onClick={() => setIsMobileMenuOpen(false)}
-                    className="flex items-center gap-2 px-3 py-2 text-xs font-medium text-[#858585] hover:text-[#111111] hover:bg-[#f2f2f2] rounded-lg"
-                  >
-                    <Shield className="w-3.5 h-3.5" />
-                    <span>لوحة تحكم المتجر (Admin)</span>
                   </Link>
                 </div>
               </div>

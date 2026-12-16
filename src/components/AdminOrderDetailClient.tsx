@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useStoreContactSettings } from "@/hooks/useStoreContactSettings";
 import {
   Printer,
   ArrowRight,
@@ -26,6 +27,7 @@ export default function AdminOrderDetailClient({ order: initialOrder }: AdminOrd
   const router = useRouter();
   const [order, setOrder] = useState(initialOrder);
   const [status, setStatus] = useState(initialOrder.status);
+  const storeContact = useStoreContactSettings();
   const [internalNotes, setInternalNotes] = useState(initialOrder.internalNotes || "");
   const [isSaving, setIsSaving] = useState(false);
   const [message, setMessage] = useState<{ text: string; type: "success" | "error" } | null>(null);
@@ -244,7 +246,7 @@ export default function AdminOrderDetailClient({ order: initialOrder }: AdminOrd
             {/* Courier instructions footer for print */}
             <div className="mt-6 pt-4 border-t border-zinc-200 text-[10px] text-zinc-400 flex justify-between">
               <span>طرد ملابس جاهز • يسمح بالمعاينة قبل التحصيل</span>
-              <span>متجر 5HIFT • 0550 88 12 34</span>
+              <span>متجر 5HIFT{storeContact?.phone ? ` • ${storeContact.phone}` : ""}</span>
             </div>
           </div>
         </div>

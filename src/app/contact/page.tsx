@@ -1,16 +1,8 @@
-import Link from "next/link";
 import Header from "@/components/Header";
 import AnnouncementBar from "@/components/AnnouncementBar";
 import Footer from "@/components/Footer";
-import {
-  Phone,
-  MessageSquare,
-  MapPin,
-  Clock,
-  Truck,
-  ShieldCheck,
-  Mail,
-} from "lucide-react";
+import PublicContactMethods from "@/components/PublicContactMethods";
+import { Clock } from "lucide-react";
 
 export default function ContactPage() {
   return (
@@ -34,48 +26,7 @@ export default function ContactPage() {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-12">
-            {/* Phone Support */}
-            <div className="bg-white p-6 rounded-2xl border border-[#e5e5e5] shadow-xs text-center space-y-3">
-              <div className="w-12 h-12 bg-[#f2f2f2] text-[#111111] rounded-full flex items-center justify-center mx-auto">
-                <Phone className="w-5 h-5" />
-              </div>
-              <h2 className="text-base font-bold text-[#111111]">الاتصال الهاتفي</h2>
-              <p className="text-xs text-[#858585]">متاح لتأكيد الطلبيات واستفسارات الزبائن</p>
-              <div className="pt-2">
-                <a
-                  href="tel:0550881234"
-                  className="text-base font-black font-mono text-[#111111] hover:underline block"
-                >
-                  0550 88 12 34
-                </a>
-                <a
-                  href="tel:0770123456"
-                  className="text-sm font-bold font-mono text-[#858585] hover:underline block mt-1"
-                >
-                  0770 12 34 56
-                </a>
-              </div>
-            </div>
-
-            {/* WhatsApp Support */}
-            <div className="bg-white p-6 rounded-2xl border border-[#e5e5e5] shadow-xs text-center space-y-3">
-              <div className="w-12 h-12 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto">
-                <MessageSquare className="w-5 h-5" />
-              </div>
-              <h2 className="text-base font-bold text-[#111111]">تواصل عبر واتساب</h2>
-              <p className="text-xs text-[#858585]">رد فوري لأسئلة المقاسات وتغيير العناوين</p>
-              <div className="pt-2">
-                <a
-                  href="https://wa.me/213550881234"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg transition"
-                >
-                  <MessageSquare className="w-3.5 h-3.5" />
-                  <span>مراسلة عبر واتساب</span>
-                </a>
-              </div>
-            </div>
+            <PublicContactMethods />
 
             {/* Operating Hours & HQ */}
             <div className="bg-white p-6 rounded-2xl border border-[#e5e5e5] shadow-xs text-center space-y-3">

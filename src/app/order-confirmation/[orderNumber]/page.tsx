@@ -5,6 +5,7 @@ import { orders, orderItems, productImages } from "@/db/schema";
 import Header from "@/components/Header";
 import AnnouncementBar from "@/components/AnnouncementBar";
 import Footer from "@/components/Footer";
+import StoreWhatsAppLink from "@/components/StoreWhatsAppLink";
 import {
   CheckCircle2,
   Package,
@@ -202,17 +203,13 @@ export default async function OrderConfirmationPage({ params }: PageProps) {
               تتبع مسار طلبيتك
             </Link>
 
-            <a
-              href={`https://wa.me/213550881234?text=${encodeURIComponent(
-                `مرحباً 5HIFT، قمت بتسجيل الطلب رقم ${order.orderNumber} باسم ${order.firstName} ${order.lastName} وأود الاستفسار عنه.`
-              )}`}
-              target="_blank"
-              rel="noreferrer"
+            <StoreWhatsAppLink
+              message={`مرحباً 5HIFT، قمت بتسجيل الطلب رقم ${order.orderNumber} باسم ${order.firstName} ${order.lastName} وأود الاستفسار عنه.`}
               className="w-full sm:w-auto px-6 py-3 bg-emerald-600 text-white text-sm font-bold rounded-xl hover:bg-emerald-700 transition text-center flex items-center justify-center gap-1.5"
             >
               <MessageSquare className="w-4 h-4" />
               <span>مراسلتنا عبر واتساب</span>
-            </a>
+            </StoreWhatsAppLink>
           </div>
         </div>
       </main>
