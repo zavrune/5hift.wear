@@ -6,7 +6,7 @@ import Header from "@/components/Header";
 import AnnouncementBar from "@/components/AnnouncementBar";
 import Footer from "@/components/Footer";
 import ProductPageClient from "@/components/ProductPageClient";
-import { eq, ne, or, sql } from "drizzle-orm";
+import { and, eq, ne, or, sql } from "drizzle-orm";
 
 export const revalidate = 0;
 
@@ -18,9 +18,12 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const { slug } = await params;
   const isNumeric = /^\d+$/.test(slug);
 
-  const condition = isNumeric
-    ? or(eq(products.id, parseInt(slug, 10)), eq(products.slug, slug))
-    : eq(products.slug, slug);
+  const condition = and(
+    eq(products.status, "active"),
+    isNumeric
+      ? or(eq(products.id, parseInt(slug, 10)), eq(products.slug, slug))
+      : eq(products.slug, slug),
+  );
 
   const [product] = await db.select().from(products).where(condition).limit(1);
 
@@ -44,9 +47,12 @@ export default async function ProductDetailPage({ params }: PageProps) {
   const { slug } = await params;
   const isNumeric = /^\d+$/.test(slug);
 
-  const condition = isNumeric
-    ? or(eq(products.id, parseInt(slug, 10)), eq(products.slug, slug))
-    : eq(products.slug, slug);
+  const condition = and(
+    eq(products.status, "active"),
+    isNumeric
+      ? or(eq(products.id, parseInt(slug, 10)), eq(products.slug, slug))
+      : eq(products.slug, slug),
+  );
 
   const [product] = await db
     .select({
@@ -106,7 +112,7 @@ export default async function ProductDetailPage({ params }: PageProps) {
     })
     .from(products)
     .leftJoin(categories, eq(products.categoryId, categories.id))
-    .where(ne(products.id, product.id))
+    .where(and(eq(products.status, "active"), ne(products.id, product.id)))
     .limit(4);
 
   const relatedIds = related.map((r) => r.id);

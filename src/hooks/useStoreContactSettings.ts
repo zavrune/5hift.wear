@@ -5,12 +5,14 @@ import { useEffect, useState } from "react";
 export interface StoreContactSettings {
   phone: string;
   whatsappNumber: string;
+  instagramUrl: string;
 }
 
 type SettingsResponse = {
   settings?: {
     phone?: unknown;
     whatsappNumber?: unknown;
+    instagramUrl?: unknown;
   };
 };
 
@@ -36,6 +38,10 @@ export function useStoreContactSettings(): StoreContactSettings | null {
           whatsappNumber:
             typeof data.settings.whatsappNumber === "string"
               ? data.settings.whatsappNumber
+              : "",
+          instagramUrl:
+            typeof data.settings.instagramUrl === "string"
+              ? data.settings.instagramUrl
               : "",
         });
       } catch {

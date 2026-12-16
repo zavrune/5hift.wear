@@ -1,15 +1,51 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Search, Menu, X, PackageCheck, PhoneCall, ChevronDown } from "lucide-react";
+import { Search, Menu, X, PackageCheck, PhoneCall } from "lucide-react";
 import SearchModal from "./SearchModal";
 
 export default function Header() {
   const pathname = usePathname();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const menuTriggerRef = useRef<HTMLButtonElement>(null);
+  const menuCloseRef = useRef<HTMLButtonElement>(null);
+  const preserveFocusForSearchRef = useRef(false);
+
+  useEffect(() => {
+    if (!isMobileMenuOpen) return;
+
+    const bodyOverflow = document.body.style.overflow;
+    const rootOverflow = document.documentElement.style.overflow;
+    const trigger = menuTriggerRef.current;
+
+    document.body.style.overflow = "hidden";
+    document.documentElement.style.overflow = "hidden";
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setIsMobileMenuOpen(false);
+    };
+    const desktopBreakpoint = window.matchMedia("(min-width: 1024px)");
+    const handleBreakpointChange = (event: MediaQueryListEvent) => {
+      if (event.matches) setIsMobileMenuOpen(false);
+    };
+
+    document.addEventListener("keydown", handleKeyDown);
+    desktopBreakpoint.addEventListener("change", handleBreakpointChange);
+    menuCloseRef.current?.focus();
+
+    return () => {
+      document.body.style.overflow = bodyOverflow;
+      document.documentElement.style.overflow = rootOverflow;
+      document.removeEventListener("keydown", handleKeyDown);
+      desktopBreakpoint.removeEventListener("change", handleBreakpointChange);
+      const preserveFocusForSearch = preserveFocusForSearchRef.current;
+      preserveFocusForSearchRef.current = false;
+      if (!preserveFocusForSearch && trigger?.isConnected && !window.matchMedia("(min-width: 1024px)").matches) trigger.focus();
+    };
+  }, [isMobileMenuOpen]);
 
   const navLinks = [
     { label: "الرئيسية", href: "/" },
@@ -29,9 +65,15 @@ export default function Header() {
             {/* Mobile Menu Button */}
             <div className="flex items-center lg:hidden">
               <button
-                onClick={() => setIsMobileMenuOpen(true)}
+                ref={menuTriggerRef}
+                onClick={() => {
+                  preserveFocusForSearchRef.current = false;
+                  setIsMobileMenuOpen(true);
+                }}
                 className="p-2 text-[#111111] hover:text-[#858585] transition focus:outline-none"
                 aria-label="القائمة"
+                aria-expanded={isMobileMenuOpen}
+                aria-controls="mobile-navigation-drawer"
               >
                 <Menu className="w-6 h-6" />
               </button>
@@ -106,43 +148,55 @@ export default function Header() {
             </div>
           </div>
         </div>
+      </header>
 
-        {/* Mobile Navigation Drawer */}
-        {isMobileMenuOpen && (
-          <div className="fixed inset-0 z-50 lg:hidden">
-            <div
-              className="fixed inset-0 bg-black/60 backdrop-blur-xs transition-opacity"
-              onClick={() => setIsMobileMenuOpen(false)}
-            />
-            <div className="fixed inset-y-0 right-0 max-w-xs w-full bg-white shadow-xl flex flex-col z-50">
-              <div className="p-4 border-b border-[#e5e5e5] flex items-center justify-between">
-                <div>
-                  <span className="shift-logo text-xl font-black text-[#111111]">5HIFT</span>
-                  <p className="text-[9px] tracking-widest text-[#858585]">SHIFT YOUR STYLE.</p>
-                </div>
-                <button
-                  onClick={() => setIsMobileMenuOpen(false)}
-                  className="p-2 rounded-full hover:bg-[#f2f2f2] text-[#111111]"
-                >
-                  <X className="w-5 h-5" />
-                </button>
+      {isMobileMenuOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden">
+          <button
+            type="button"
+            aria-label="إغلاق القائمة"
+            className="absolute inset-0 bg-black/60 backdrop-blur-xs transition-opacity"
+            onClick={() => setIsMobileMenuOpen(false)}
+          />
+          <aside
+            id="mobile-navigation-drawer"
+            role="dialog"
+            aria-modal="true"
+            aria-label="القائمة الرئيسية"
+            className="absolute inset-y-0 right-0 max-w-xs w-full bg-white shadow-xl flex flex-col"
+          >
+            <div className="p-4 border-b border-[#e5e5e5] flex items-center justify-between">
+              <div>
+                <span className="shift-logo text-xl font-black text-[#111111]">5HIFT</span>
+                <p className="text-[9px] tracking-widest text-[#858585]">SHIFT YOUR STYLE.</p>
               </div>
+              <button
+                ref={menuCloseRef}
+                onClick={() => setIsMobileMenuOpen(false)}
+                className="p-2 rounded-full hover:bg-[#f2f2f2] text-[#111111]"
+                aria-label="إغلاق القائمة"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
 
-              <div className="p-4 overflow-y-auto flex-1 space-y-2">
-                <button
-                  onClick={() => {
-                    setIsMobileMenuOpen(false);
-                    setIsSearchOpen(true);
-                  }}
-                  className="w-full flex items-center justify-between p-3 bg-[#f2f2f2] rounded-lg text-sm font-semibold text-[#111111] mb-4"
-                >
-                  <span className="flex items-center gap-2">
-                    <Search className="w-4 h-4 text-[#858585]" />
-                    <span>البحث عن قطعة...</span>
-                  </span>
-                  <span className="text-xs text-[#858585]">فتح</span>
-                </button>
+            <div className="p-4 overflow-y-auto flex-1 space-y-2">
+              <button
+                onClick={() => {
+                  preserveFocusForSearchRef.current = true;
+                  setIsMobileMenuOpen(false);
+                  setIsSearchOpen(true);
+                }}
+                className="w-full flex items-center justify-between p-3 bg-[#f2f2f2] rounded-lg text-sm font-semibold text-[#111111] mb-4"
+              >
+                <span className="flex items-center gap-2">
+                  <Search className="w-4 h-4 text-[#858585]" />
+                  <span>البحث عن قطعة...</span>
+                </span>
+                <span className="text-xs text-[#858585]">فتح</span>
+              </button>
 
+              <nav aria-label="التنقل الرئيسي">
                 <div className="space-y-1">
                   {navLinks.map((link) => (
                     <Link
@@ -178,16 +232,16 @@ export default function Header() {
                     <span>اتصل بنا / خدمة الزبائن</span>
                   </Link>
                 </div>
-              </div>
-
-              <div className="p-4 bg-[#f2f2f2] text-center text-xs text-[#858585]">
-                <p>توصيل لكافة الـ 58 ولاية جزائرية 🇩🇿</p>
-                <p className="mt-1 font-semibold text-[#111111]">الدفع عند الاستلام</p>
-              </div>
+              </nav>
             </div>
-          </div>
-        )}
-      </header>
+
+            <div className="p-4 bg-[#f2f2f2] text-center text-xs text-[#858585]">
+              <p>توصيل لكافة الـ 58 ولاية جزائرية 🇩🇿</p>
+              <p className="mt-1 font-semibold text-[#111111]">الدفع عند الاستلام</p>
+            </div>
+          </aside>
+        </div>
+      )}
 
       <SearchModal isOpen={isSearchOpen} onClose={() => setIsSearchOpen(false)} />
     </>

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/db";
 import { products, productImages, productVariants, categories } from "@/db/schema";
 import { getAdminSession } from "@/lib/auth";
+import { getProductStatusCondition } from "@/lib/product-visibility";
 import { and, desc, eq, ilike, or, sql } from "drizzle-orm";
 
 export async function GET(request: Request) {
@@ -16,20 +17,15 @@ export async function GET(request: Request) {
     const search = searchParams.get("search");
     const sort = searchParams.get("sort");
     const limit = searchParams.get("limit") ? parseInt(searchParams.get("limit")!, 10) : undefined;
-    const includeAll = searchParams.get("includeAll") === "true"; // For admin
+    const includeAll = searchParams.get("includeAll") === "true";
+
+    if (includeAll && !(await getAdminSession())) {
+      return NextResponse.json({ error: "غير مصرح لك بالقيام بهذه العملية" }, { status: 401 });
+    }
 
     const conditions = [];
-
-    // Filter by status: public defaults to 'active', admin can query all or specific
-    if (!includeAll) {
-      if (status) {
-        conditions.push(eq(products.status, status));
-      } else {
-        conditions.push(eq(products.status, "active"));
-      }
-    } else if (status) {
-      conditions.push(eq(products.status, status));
-    }
+    const statusCondition = getProductStatusCondition(includeAll, status);
+    if (statusCondition) conditions.push(statusCondition);
 
     if (gender && gender !== "all") {
       conditions.push(or(eq(products.gender, gender), eq(products.gender, "unisex")));

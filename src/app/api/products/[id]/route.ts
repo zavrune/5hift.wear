@@ -47,6 +47,10 @@ export async function GET(
       return NextResponse.json({ error: "المنتج غير موجود" }, { status: 404 });
     }
 
+    if (product.status !== "active" && !(await getAdminSession())) {
+      return NextResponse.json({ error: "المنتج غير موجود" }, { status: 404 });
+    }
+
     const images = await db
       .select()
       .from(productImages)

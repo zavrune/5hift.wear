@@ -7,7 +7,7 @@ import AnnouncementBar from "@/components/AnnouncementBar";
 import Footer from "@/components/Footer";
 import ProductCard from "@/components/ProductCard";
 import { ArrowRight, SlidersHorizontal } from "lucide-react";
-import { desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 
 export const revalidate = 0;
 
@@ -47,7 +47,7 @@ export default async function CategoryDetailPage({ params }: PageProps) {
       createdAt: products.createdAt,
     })
     .from(products)
-    .where(eq(products.categoryId, category.id))
+    .where(and(eq(products.categoryId, category.id), eq(products.status, "active")))
     .orderBy(desc(products.createdAt));
 
   const pIds = categoryProducts.map((p) => p.id);
