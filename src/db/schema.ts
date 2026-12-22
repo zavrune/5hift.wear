@@ -1,4 +1,4 @@
-import { index, pgTable, primaryKey, serial, varchar, text, integer, boolean, timestamp, customType } from "drizzle-orm/pg-core";
+import { bigint, index, pgTable, primaryKey, serial, varchar, text, integer, boolean, timestamp, customType } from "drizzle-orm/pg-core";
 import { relations, sql } from "drizzle-orm";
 
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({
@@ -78,6 +78,7 @@ export const productVariants = pgTable("product_variants", {
   colorHex: varchar("color_hex", { length: 20 }).default("#111111").notNull(),
   size: varchar("size", { length: 20 }).notNull(), // S, M, L, XL, XXL, etc.
   stock: integer("stock").default(10).notNull(),
+  stockVersion: bigint("stock_version", { mode: "number" }).default(0).notNull(),
   sku: varchar("sku", { length: 100 }),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });

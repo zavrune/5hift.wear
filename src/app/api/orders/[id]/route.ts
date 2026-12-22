@@ -128,7 +128,10 @@ export async function PATCH(
           decrementStockIfAvailable: async (variantId, quantity) => {
             const [updatedVariant] = await tx
               .update(productVariants)
-              .set({ stock: sql`${productVariants.stock} - ${quantity}` })
+              .set({
+                stock: sql`${productVariants.stock} - ${quantity}`,
+                stockVersion: sql`${productVariants.stockVersion} + 1`,
+              })
               .where(and(eq(productVariants.id, variantId), gte(productVariants.stock, quantity)))
               .returning({ id: productVariants.id });
             return Boolean(updatedVariant);
@@ -136,7 +139,10 @@ export async function PATCH(
           restoreStock: async (variantId, quantity) => {
             const [updatedVariant] = await tx
               .update(productVariants)
-              .set({ stock: sql`${productVariants.stock} + ${quantity}` })
+              .set({
+                stock: sql`${productVariants.stock} + ${quantity}`,
+                stockVersion: sql`${productVariants.stockVersion} + 1`,
+              })
               .where(eq(productVariants.id, variantId))
               .returning({ id: productVariants.id });
             return Boolean(updatedVariant);

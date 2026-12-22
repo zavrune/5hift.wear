@@ -131,10 +131,38 @@ test("mismatched identifier combinations produce one generic response without re
   ]);
 });
 
-test("rate limiting uses a validated ingress client IP and rejects missing identity", () => {
-  assert.equal(getTrackingClientIp(new Headers({ "x-real-ip": "203.0.113.12" })), "203.0.113.12");
-  assert.equal(getTrackingClientIp(new Headers({ "x-forwarded-for": "2001:db8::1, 203.0.113.12" })), "2001:db8::1");
+test("IP identity fails closed for spoofed, malformed, and conflicting forwarding headers", () => {
+  assert.equal(getTrackingClientIp(new Headers({ "x-real-ip": "203.0.113.12" })), null);
+  assert.equal(getTrackingClientIp(new Headers({ "x-forwarded-for": "2001:db8::1, 203.0.113.12" })), null);
   assert.equal(getTrackingClientIp(new Headers({ "x-real-ip": "not-an-ip" })), null);
+  assert.equal(getTrackingClientIp(new Headers({
+    "x-real-ip": "198.51.100.9",
+    "x-forwarded-for": "203.0.113.10, 192.0.2.1",
+    "x-vercel-forwarded-for": "192.0.2.9",
+    "cf-connecting-ip": "203.0.113.11",
+  })), null);
+  assert.equal(getTrackingClientIp(new Headers()), null);
+});
+
+test("forged client IP headers cannot reach the rate limiter or order lookup", async () => {
+  let rateChecks = 0;
+  let lookups = 0;
+  const handler = createOrderTrackingHandler({
+    getClientIp: (request) => getTrackingClientIp(request.headers),
+    checkRateLimit: async () => {
+      rateChecks += 1;
+      return { allowed: true, retryAfterSeconds: 900 };
+    },
+    findOrder: async () => {
+      lookups += 1;
+      return sampleOrder;
+    },
+  });
+
+  const response = await handler(trackingRequest({ orderNumber: validOrderNumber, phone: validPhone }));
+  assert.equal(response.status, 503);
+  assert.equal(rateChecks, 0);
+  assert.equal(lookups, 0);
 });
 
 test("hashed target buckets are created only for valid phone/order formats", () => {
@@ -240,11 +268,15 @@ test("tracking and confirmation routes require paired credentials and expose no 
   const route = readSource("src/app/api/orders/track/route.ts");
   const confirmationPage = readSource("src/app/order-confirmation/[orderNumber]/page.tsx");
   const confirmationClient = readSource("src/components/OrderConfirmationClient.tsx");
+  const trackingPage = readSource("src/app/track-order/page.tsx");
 
   assert.match(route, /eq\(orders\.orderNumber, orderNumber\), eq\(orders\.phone, phone\)/);
   assert.match(route, /checkOrderTrackingRateLimit/);
   assert.doesNotMatch(confirmationPage, /from "@\/db"|select\(\).*orders/);
   assert.match(confirmationClient, /fetch\("\/api\/orders\/track"/);
   assert.match(confirmationClient, /orderNumber, phone: cleanPhone/);
+  assert.match(confirmationClient, /sessionStorage\.getItem\(ORDER_CONFIRMATION_STORAGE_KEY\)/);
   assert.doesNotMatch(confirmationClient, /phone=\$\{/);
+  assert.doesNotMatch(trackingPage, /searchParams\.get\("phone"\)|initialPhone|fetchTracking\(initial/);
+  assert.match(trackingPage, /const \[phone, setPhone\] = useState\(""\)/);
 });

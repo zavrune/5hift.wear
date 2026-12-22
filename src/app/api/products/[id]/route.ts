@@ -4,7 +4,11 @@ import { productImageColumns, products, productImages, productVariants, categori
 import { getAdminSession } from "@/lib/auth";
 import { ProductImageInputError, prepareProductImageRows } from "@/lib/product-image-storage";
 import { planProductImageUpdates } from "@/lib/product-image-updates";
-import { planProductVariantUpdates, ProductVariantUpdateError } from "@/lib/product-variant-updates";
+import {
+  planProductVariantUpdates,
+  ProductVariantUpdateError,
+  STALE_PRODUCT_STOCK_MESSAGE,
+} from "@/lib/product-variant-updates";
 import { ProductRequestError, readProductRequest } from "@/lib/product-request";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 
@@ -219,10 +223,12 @@ export async function PUT(
             colorHex: productVariants.colorHex,
             size: productVariants.size,
             stock: productVariants.stock,
+            stockVersion: productVariants.stockVersion,
             sku: productVariants.sku,
           })
           .from(productVariants)
           .where(eq(productVariants.productId, productId))
+          .orderBy(productVariants.id)
           .for("update");
         const existingVariantIds = existingVariants.map((variant) => variant.id);
         const referencedOrderItems = existingVariantIds.length === 0
@@ -237,17 +243,43 @@ export async function PUT(
         const updatePlan = planProductVariantUpdates(existingVariants, variants, referencedVariantIds);
 
         for (const variant of updatePlan.updates) {
-          await tx
+          const identityValues = {
+            colorNameAr: variant.colorNameAr,
+            colorNameEn: variant.colorNameEn,
+            colorHex: variant.colorHex,
+            size: variant.size,
+            sku: variant.sku,
+          };
+          const variantCondition = and(
+            eq(productVariants.id, variant.id),
+            eq(productVariants.productId, productId),
+          );
+
+          if (variant.stock === undefined) {
+            // The Admin did not edit stock. Never write the form's stale snapshot
+            // back when only product details or variant identity changed.
+            await tx
+              .update(productVariants)
+              .set(identityValues)
+              .where(variantCondition);
+            continue;
+          }
+
+          const [stockUpdated] = await tx
             .update(productVariants)
             .set({
-              colorNameAr: variant.colorNameAr,
-              colorNameEn: variant.colorNameEn,
-              colorHex: variant.colorHex,
-              size: variant.size,
+              ...identityValues,
               stock: variant.stock,
-              sku: variant.sku,
+              stockVersion: sql`${productVariants.stockVersion} + 1`,
             })
-            .where(and(eq(productVariants.id, variant.id), eq(productVariants.productId, productId)));
+            .where(and(
+              variantCondition,
+              eq(productVariants.stockVersion, variant.expectedStockVersion!),
+            ))
+            .returning({ id: productVariants.id });
+          if (!stockUpdated) {
+            throw new ProductVariantUpdateError("stale-stock", STALE_PRODUCT_STOCK_MESSAGE);
+          }
         }
 
         for (const variant of updatePlan.inserts) {
@@ -282,7 +314,11 @@ export async function PUT(
       return NextResponse.json({ error: err.message }, { status: err.status });
     }
     if (err instanceof ProductVariantUpdateError) {
-      const status = err.code === "historical-variant-modified" || err.code === "historical-variant-removed" ? 409 : 400;
+      const status = err.code === "historical-variant-modified"
+        || err.code === "historical-variant-removed"
+        || err.code === "stale-stock"
+        ? 409
+        : 400;
       return NextResponse.json({ error: err.message }, { status });
     }
     console.error("Update product error:", err);

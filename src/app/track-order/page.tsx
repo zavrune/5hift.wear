@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useTransition } from "react";
+import { useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Header from "@/components/Header";
 import AnnouncementBar from "@/components/AnnouncementBar";
@@ -26,11 +26,10 @@ import { Suspense } from "react";
 function TrackOrderContent() {
   const searchParams = useSearchParams();
   const initialOrder = searchParams.get("order") || "";
-  const initialPhone = searchParams.get("phone") || "";
   const storeContact = useStoreContactSettings();
 
   const [orderNumber, setOrderNumber] = useState(initialOrder);
-  const [phone, setPhone] = useState(initialPhone);
+  const [phone, setPhone] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [orderData, setOrderData] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
@@ -66,12 +65,6 @@ function TrackOrderContent() {
       setIsLoading(false);
     }
   };
-
-  useEffect(() => {
-    if (initialOrder && initialPhone) {
-      queueMicrotask(() => { void fetchTracking(initialOrder, initialPhone); });
-    }
-  }, [initialOrder, initialPhone]);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();

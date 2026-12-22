@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { applyOrderLifecycleUpdate } from "../src/lib/order-lifecycle";
 import {
   planProductVariantUpdates,
   ProductVariantUpdateError,
+  type ProductVariantInput,
   type ProductVariantSnapshot,
 } from "../src/lib/product-variant-updates";
 
@@ -17,6 +19,7 @@ const existingVariant: ProductVariantSnapshot = {
   colorHex: "#111111",
   size: "M",
   stock: 8,
+  stockVersion: 3,
   sku: "5H-12-M-BLK",
 };
 
@@ -32,15 +35,125 @@ function assertVariantError(
 test("editing a historical variant's stock preserves its ID and order reference", () => {
   const plan = planProductVariantUpdates(
     [existingVariant],
-    [{ ...existingVariant, stock: 6 }],
+    [{ ...existingVariant, stock: 6, expectedStock: 8, expectedStockVersion: 3 }],
     new Set([existingVariant.id]),
   );
 
   assert.deepEqual(plan, {
-    updates: [{ ...existingVariant, stock: 6 }],
+    updates: [{
+      id: existingVariant.id,
+      colorNameAr: existingVariant.colorNameAr,
+      colorNameEn: existingVariant.colorNameEn,
+      colorHex: existingVariant.colorHex,
+      size: existingVariant.size,
+      sku: existingVariant.sku,
+      stock: 6,
+      expectedStockVersion: 3,
+    }],
     inserts: [],
     deletes: [],
   });
+});
+
+test("an order deduction survives an unrelated save from a stale Admin product form", async () => {
+  const formOpenedVariant = { ...existingVariant, stock: 8, stockVersion: 3 };
+  let currentVariant = { ...formOpenedVariant };
+  let order = { id: 42, status: "pending", stockDeducted: false };
+
+  await applyOrderLifecycleUpdate({
+    lockOrder: async (id) => id === order.id ? { ...order } : null,
+    getOrderItems: async () => [{ variantId: currentVariant.id, quantity: 2 }],
+    decrementStockIfAvailable: async (variantId, quantity) => {
+      if (variantId !== currentVariant.id || currentVariant.stock < quantity) return false;
+      currentVariant = {
+        ...currentVariant,
+        stock: currentVariant.stock - quantity,
+        stockVersion: currentVariant.stockVersion + 1,
+      };
+      return true;
+    },
+    restoreStock: async (variantId, quantity) => {
+      if (variantId !== currentVariant.id) return false;
+      currentVariant = {
+        ...currentVariant,
+        stock: currentVariant.stock + quantity,
+        stockVersion: currentVariant.stockVersion + 1,
+      };
+      return true;
+    },
+    updateOrder: async (_id, update) => {
+      order = { ...order, status: update.status, stockDeducted: update.stockDeducted };
+      return { ...order };
+    },
+  }, order.id, { status: "confirmed" });
+
+  assert.equal(currentVariant.stock, 6, "confirmation deducts two units from the opening stock of eight");
+
+  const staleFormInput: ProductVariantInput = {
+    id: formOpenedVariant.id,
+    colorNameAr: formOpenedVariant.colorNameAr,
+    colorNameEn: formOpenedVariant.colorNameEn,
+    colorHex: formOpenedVariant.colorHex,
+    size: formOpenedVariant.size,
+    sku: formOpenedVariant.sku,
+    stock: formOpenedVariant.stock,
+    expectedStock: formOpenedVariant.stock,
+    expectedStockVersion: formOpenedVariant.stockVersion,
+  };
+  const plan = planProductVariantUpdates(
+    [currentVariant],
+    [staleFormInput],
+    new Set([currentVariant.id]),
+  );
+
+  assert.equal(plan.updates[0].stock, undefined, "unchanged form stock is not an inventory write");
+  const { stock: _stock, expectedStockVersion: _version, ...identityOnlyUpdate } = plan.updates[0];
+  currentVariant = { ...currentVariant, ...identityOnlyUpdate };
+
+  assert.equal(currentVariant.stock, 6, "the unrelated Admin save leaves the deducted quantity intact");
+  assert.equal(currentVariant.stockVersion, 4);
+
+  const productRoute = readSource("src/app/api/products/[id]/route.ts");
+  const orderRoute = readSource("src/app/api/orders/[id]/route.ts");
+  assert.match(productRoute, /if \(variant\.stock === undefined\)[\s\S]*?\.set\(identityValues\)/);
+  assert.match(orderRoute, /stockVersion: sql`\$\{productVariants\.stockVersion\} \+ 1`/);
+});
+
+test("an intentional stock edit is accepted only against the current stock version", () => {
+  const freshEdit = planProductVariantUpdates(
+    [existingVariant],
+    [{ ...existingVariant, stock: 5, expectedStock: 8, expectedStockVersion: 3 }],
+    new Set(),
+  );
+  assert.equal(freshEdit.updates[0].stock, 5);
+  assert.equal(freshEdit.updates[0].expectedStockVersion, 3);
+
+  assertVariantError(() => planProductVariantUpdates(
+    [{ ...existingVariant, stock: 6, stockVersion: 4 }],
+    [{ ...existingVariant, stock: 5, expectedStock: 8, expectedStockVersion: 3 }],
+    new Set(),
+  ), "stale-stock");
+});
+
+test("concurrent Admin stock edits use the version as a compare-and-swap token", () => {
+  const firstAdminEdit = planProductVariantUpdates(
+    [existingVariant],
+    [{ ...existingVariant, stock: 12, expectedStock: 8, expectedStockVersion: 3 }],
+    new Set(),
+  );
+  assert.equal(firstAdminEdit.updates[0].stock, 12);
+
+  const rowAfterFirstCommit = { ...existingVariant, stock: 12, stockVersion: 4 };
+  assertVariantError(() => planProductVariantUpdates(
+    [rowAfterFirstCommit],
+    [{ ...existingVariant, stock: 6, expectedStock: 8, expectedStockVersion: 3 }],
+    new Set(),
+  ), "stale-stock");
+
+  const route = readSource("src/app/api/products/[id]/route.ts");
+  assert.match(route, /\.for\("update"\)/);
+  assert.match(route, /eq\(productVariants\.stockVersion, variant\.expectedStockVersion!\)/);
+  assert.match(route, /status = err\.code === "historical-variant-modified"[\s\S]*?err\.code === "stale-stock"/);
 });
 
 test("renaming or reclassifying a variant referenced by an order is rejected", () => {
@@ -98,6 +211,20 @@ test("a submitted variant ID cannot be reused from another product or duplicated
     [existingVariant, existingVariant],
     new Set(),
   ), "duplicate-variant-id");
+});
+
+test("the inventory dashboard performs a versioned compare-and-swap and reports stale edits", () => {
+  const route = readSource("src/app/api/inventory/route.ts");
+  const manager = readSource("src/components/AdminInventoryManager.tsx");
+  const migration = readSource("migrations/0005_variant_stock_versions.sql");
+
+  assert.match(route, /stockVersion: productVariants\.stockVersion/);
+  assert.match(route, /eq\(productVariants\.stock, expectedStock\)/);
+  assert.match(route, /eq\(productVariants\.stockVersion, expectedStockVersion\)/);
+  assert.match(route, /stockVersion: sql`\$\{productVariants\.stockVersion\} \+ 1`/);
+  assert.match(route, /status: 409/);
+  assert.match(manager, /expectedStockVersion: variant\.stockVersion/);
+  assert.match(migration, /ADD COLUMN stock_version bigint NOT NULL DEFAULT 0/);
 });
 
 test("product edits lock and reconcile variants, while the database FK restricts historical deletion", () => {

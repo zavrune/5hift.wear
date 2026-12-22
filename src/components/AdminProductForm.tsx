@@ -29,6 +29,18 @@ interface AdminProductFormProps {
   initialProduct?: any;
 }
 
+type ProductFormVariant = {
+  id?: number;
+  colorNameAr: string;
+  colorNameEn: string;
+  colorHex: string;
+  size: string;
+  stock: number;
+  expectedStock?: number;
+  expectedStockVersion?: number;
+  sku?: string;
+};
+
 export default function AdminProductForm({ initialProduct }: AdminProductFormProps) {
   const router = useRouter();
   const isEditing = Boolean(initialProduct?.id);
@@ -70,9 +82,7 @@ export default function AdminProductForm({ initialProduct }: AdminProductFormPro
   );
 
   // Variants state (Color, Hex, Size, Stock)
-  const [variants, setVariants] = useState<
-    Array<{ id?: number; colorNameAr: string; colorNameEn: string; colorHex: string; size: string; stock: number; sku?: string }>
-  >(
+  const [variants, setVariants] = useState<ProductFormVariant[]>(
     initialProduct?.variants?.length > 0
       ? initialProduct.variants.map((v: any) => ({
           id: v.id,
@@ -81,6 +91,8 @@ export default function AdminProductForm({ initialProduct }: AdminProductFormPro
           colorHex: v.colorHex || "#111111",
           size: v.size,
           stock: v.stock,
+          expectedStock: v.stock,
+          expectedStockVersion: v.stockVersion,
           sku: v.sku || "",
         }))
       : [

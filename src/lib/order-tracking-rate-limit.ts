@@ -1,5 +1,4 @@
 import { createHmac } from "node:crypto";
-import { isIP } from "node:net";
 
 export const ORDER_TRACKING_RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
 export const ORDER_TRACKING_RATE_LIMIT_RETENTION_MS = 24 * 60 * 60 * 1000;
@@ -33,23 +32,13 @@ const LIMITS: Record<TrackingRateLimitScope, number> = {
 };
 
 /**
- * Read a client address from the ingress headers expected to be overwritten by
- * the trusted reverse proxy. The deployment must not forward client-supplied
- * X-Real-IP or X-Forwarded-For values unchanged.
+ * The Web Request API exposes headers but not the socket peer address. Until
+ * staging proves a specific ingress header is overwritten by trusted Vercel
+ * infrastructure, every request header is treated as attacker-controlled.
+ * Returning null makes public tracking fail closed rather than let clients
+ * choose their own IP-rate-limit bucket.
  */
-export function getTrackingClientIp(headers: Headers): string | null {
-  const realIp = headers.get("x-real-ip")?.trim();
-  const forwardedIp = headers.get("x-forwarded-for")?.split(",", 1)[0]?.trim();
-  const candidates = [realIp, forwardedIp];
-
-  for (const candidate of candidates) {
-    if (!candidate) continue;
-    const unwrapped = candidate.startsWith("[") && candidate.endsWith("]")
-      ? candidate.slice(1, -1)
-      : candidate;
-    if (isIP(unwrapped)) return unwrapped.toLowerCase();
-  }
-
+export function getTrackingClientIp(_headers: Headers): string | null {
   return null;
 }
 

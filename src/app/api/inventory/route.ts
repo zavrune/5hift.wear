@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/db";
 import { productImageColumns, productVariants, products, productImages } from "@/db/schema";
 import { getAdminSession } from "@/lib/auth";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 export async function GET(request: Request) {
   const admin = await getAdminSession();
@@ -26,6 +26,7 @@ export async function GET(request: Request) {
         colorHex: productVariants.colorHex,
         size: productVariants.size,
         stock: productVariants.stock,
+        stockVersion: productVariants.stockVersion,
         sku: productVariants.sku,
       })
       .from(productVariants)
@@ -69,19 +70,39 @@ export async function PATCH(request: Request) {
   }
 
   try {
-    const { variantId, stock } = await request.json();
-    const id = parseInt(variantId, 10);
-    const newStock = Math.max(0, parseInt(stock, 10));
+    const body = await request.json();
+    const id = Number(body?.variantId);
+    const newStock = Number(body?.stock);
+    const expectedStock = Number(body?.expectedStock);
+    const expectedStockVersion = Number(body?.expectedStockVersion);
 
-    if (isNaN(id) || isNaN(newStock)) {
-      return NextResponse.json({ error: "بيانات غير صالحة" }, { status: 400 });
+    if (
+      !Number.isSafeInteger(id) || id <= 0
+      || !Number.isSafeInteger(newStock) || newStock < 0
+      || !Number.isSafeInteger(expectedStock) || expectedStock < 0
+      || !Number.isSafeInteger(expectedStockVersion) || expectedStockVersion < 0
+    ) {
+      return NextResponse.json({ error: "بيانات المخزون أو نسخته الأصلية غير صالحة" }, { status: 400 });
     }
 
     const [updated] = await db
       .update(productVariants)
-      .set({ stock: newStock })
-      .where(eq(productVariants.id, id))
+      .set({
+        stock: newStock,
+        stockVersion: sql`${productVariants.stockVersion} + 1`,
+      })
+      .where(and(
+        eq(productVariants.id, id),
+        eq(productVariants.stock, expectedStock),
+        eq(productVariants.stockVersion, expectedStockVersion),
+      ))
       .returning();
+
+    if (!updated) {
+      return NextResponse.json({
+        error: "تغير المخزون منذ تحميل البيانات. أعد تحميل المخزون ثم أعد تطبيق تعديلك.",
+      }, { status: 409 });
+    }
 
     return NextResponse.json({ success: true, variant: updated });
   } catch (err) {
