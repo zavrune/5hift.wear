@@ -3,7 +3,7 @@ import { asc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { storeSettings } from "@/db/schema";
 import { getAdminSession } from "@/lib/auth";
-import { DEFAULT_STORE_CONTACT } from "@/lib/store-contact";
+import { DEFAULT_INSTAGRAM_URL, DEFAULT_STORE_CONTACT } from "@/lib/store-contact";
 
 export const dynamic = "force-dynamic";
 
@@ -32,7 +32,7 @@ export async function GET() {
           tagline: "SHIFT YOUR STYLE.",
           phone: DEFAULT_STORE_CONTACT.phone,
           whatsappNumber: DEFAULT_STORE_CONTACT.whatsappNumber,
-          instagramUrl: "https://instagram.com/5hift.dz",
+          instagramUrl: DEFAULT_INSTAGRAM_URL,
           announcementBar: "توصيل سريع لكافة الـ 58 ولاية جزائرية 🇩🇿 | الدفع عند الاستلام بعد المعاينة",
           announcementActive: true,
           heroHeadline: "SHIFT YOUR STYLE",
@@ -105,7 +105,7 @@ export async function PUT(request: Request) {
         tagline: tagline || "SHIFT YOUR STYLE.",
         phone: phone || DEFAULT_STORE_CONTACT.phone,
         whatsappNumber: whatsappNumber || DEFAULT_STORE_CONTACT.whatsappNumber,
-        instagramUrl: instagramUrl || "https://instagram.com/5hift.dz",
+        instagramUrl: instagramUrl || DEFAULT_INSTAGRAM_URL,
         announcementBar: announcementBar || "توصيل سريع لكافة الـ 58 ولاية جزائرية",
         announcementActive: announcementActive !== undefined ? Boolean(announcementActive) : true,
         heroHeadline: heroHeadline || "SHIFT YOUR STYLE",

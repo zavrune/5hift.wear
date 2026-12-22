@@ -273,8 +273,19 @@ export default function DirectCheckoutForm({
         throw new Error(data.error || "فشل تسجيل الطلب");
       }
 
-      // Redirect directly to Order Confirmation
-      router.push(`/order-confirmation/${data.orderNumber}`);
+      // Keep the registered phone in this tab only so the confirmation page can
+      // verify the order without putting personal data in the URL.
+      try {
+        window.sessionStorage.setItem("5hift.order-confirmation", JSON.stringify({
+          orderNumber: data.orderNumber,
+          phone: cleanPhone,
+          expiresAt: Date.now() + 15 * 60 * 1000,
+        }));
+      } catch {
+        // Session storage is optional; the confirmation page will ask for the phone.
+      }
+
+      router.push(`/order-confirmation/${encodeURIComponent(data.orderNumber)}`);
     } catch (err: any) {
       console.error("Order submit failed:", err);
       setErrorMessage(err.message || "حدث خطأ غير متوقع، يرجى المحاولة لاحقاً");

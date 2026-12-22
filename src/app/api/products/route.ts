@@ -7,6 +7,8 @@ import { ProductRequestError, readProductRequest } from "@/lib/product-request";
 import { getProductStatusCondition } from "@/lib/product-visibility";
 import { and, desc, eq, ilike, or, sql } from "drizzle-orm";
 
+export const runtime = "nodejs";
+
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
@@ -238,7 +240,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ success: true, product: newProduct });
   } catch (err: any) {
     if (err instanceof ProductRequestError || err instanceof ProductImageInputError) {
-      return NextResponse.json({ error: err.message }, { status: 400 });
+      return NextResponse.json({ error: err.message }, { status: err.status });
     }
     console.error("Create product error:", err);
     if (err?.code === "23505") {

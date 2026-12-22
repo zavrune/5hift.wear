@@ -1,12 +1,51 @@
 import {
+  MAX_PRODUCT_IMAGE_CLIENT_SOURCE_DIMENSION,
+  MAX_PRODUCT_IMAGE_CLIENT_SOURCE_PIXELS,
   MAX_PRODUCT_IMAGE_DIMENSION,
   MAX_PRODUCT_IMAGE_SOURCE_BYTES,
+  MAX_PRODUCT_IMAGE_TOTAL_PIXELS,
   MAX_PRODUCT_IMAGE_UPLOAD_BYTES,
 } from "./product-image-limits";
 
 export interface PreparedProductImage {
   file: File;
   previewUrl: string;
+}
+
+export interface ProductImageCanvasSize {
+  width: number;
+  height: number;
+  scale: number;
+}
+
+const oversizedImageMessage =
+  "الصورة كبيرة جداً للمعالجة بأمان في المتصفح (أكثر من 24 ميغابكسل أو 12,000 بكسل على أحد الأضلاع). اختر صورة أصغر أو خفّض دقتها ثم أعد المحاولة.";
+
+/** Validate decoded dimensions and bound the canvas before allocating pixel storage. */
+export function getProductImageCanvasSize(width: number, height: number): ProductImageCanvasSize {
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0) {
+    throw new Error("تعذر قراءة أبعاد الصورة.");
+  }
+
+  const sourcePixels = width * height;
+  if (
+    !Number.isSafeInteger(sourcePixels) ||
+    width > MAX_PRODUCT_IMAGE_CLIENT_SOURCE_DIMENSION ||
+    height > MAX_PRODUCT_IMAGE_CLIENT_SOURCE_DIMENSION ||
+    sourcePixels > MAX_PRODUCT_IMAGE_CLIENT_SOURCE_PIXELS
+  ) {
+    throw new Error(oversizedImageMessage);
+  }
+
+  const scale = Math.min(
+    1,
+    MAX_PRODUCT_IMAGE_DIMENSION / Math.max(width, height),
+    Math.sqrt(MAX_PRODUCT_IMAGE_TOTAL_PIXELS / sourcePixels),
+  );
+  const canvasWidth = Math.max(1, Math.floor(width * scale));
+  const canvasHeight = Math.max(1, Math.floor(height * scale));
+
+  return { width: canvasWidth, height: canvasHeight, scale };
 }
 
 function canvasToBlob(canvas: HTMLCanvasElement, type: string, quality: number) {
@@ -41,11 +80,8 @@ export async function prepareProductImage(file: File): Promise<PreparedProductIm
     image.src = sourceUrl;
     await image.decode();
 
-    if (!image.naturalWidth || !image.naturalHeight) {
-      throw new Error("تعذر قراءة أبعاد الصورة.");
-    }
-
-    let scale = Math.min(1, MAX_PRODUCT_IMAGE_DIMENSION / Math.max(image.naturalWidth, image.naturalHeight));
+    const canvasSize = getProductImageCanvasSize(image.naturalWidth, image.naturalHeight);
+    let scale = canvasSize.scale;
     let quality = 0.86;
     const canvas = document.createElement("canvas");
     const context = canvas.getContext("2d");
@@ -55,8 +91,8 @@ export async function prepareProductImage(file: File): Promise<PreparedProductIm
     }
 
     for (let attempt = 0; attempt < 15; attempt += 1) {
-      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
-      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      canvas.width = Math.max(1, Math.floor(image.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.floor(image.naturalHeight * scale));
       context.clearRect(0, 0, canvas.width, canvas.height);
       context.drawImage(image, 0, 0, canvas.width, canvas.height);
 
@@ -88,7 +124,10 @@ export async function prepareProductImage(file: File): Promise<PreparedProductIm
 
     throw new Error("تعذر ضغط الصورة إلى الحجم المطلوب. جرّب صورة أصغر.");
   } catch (error) {
-    if (error instanceof Error && error.message.startsWith("تعذر")) {
+    if (
+      error instanceof Error &&
+      (error.message.startsWith("تعذر") || error.message === oversizedImageMessage)
+    ) {
       throw error;
     }
     throw new Error("تعذر قراءة الصورة. جرّب صيغة صورة يدعمها متصفحك.");

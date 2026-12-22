@@ -16,13 +16,20 @@ import {
   ShoppingBag,
   ExternalLink,
 } from "lucide-react";
-import { desc, eq, sql } from "drizzle-orm";
+import { asc, desc, eq, sql } from "drizzle-orm";
+import { DEFAULT_INSTAGRAM_URL, getInstagramHandle } from "@/lib/store-contact";
 
 export const revalidate = 0; // Dynamic server component
 
 export default async function HomePage() {
   // 1. Fetch Store Settings
-  const [settings] = await db.select().from(storeSettings).limit(1);
+  const [settings] = await db
+    .select()
+    .from(storeSettings)
+    .orderBy(asc(storeSettings.id))
+    .limit(1);
+  const instagramUrl = settings?.instagramUrl || DEFAULT_INSTAGRAM_URL;
+  const instagramHandle = getInstagramHandle(instagramUrl);
 
   // 2. Fetch Categories
   const categoryList = await db
@@ -368,7 +375,7 @@ export default async function HomePage() {
               إطلالات من مجتمع 5HIFT في الجزائر
             </h2>
             <p className="text-xs sm:text-sm text-[#858585]">
-              شاركنا إطلالتك عبر إنستغرام مع تاغ <strong>@5hift.dz</strong> لتظهر في صفحتنا الرسمية!
+              شاركنا إطلالتك عبر إنستغرام{instagramHandle ? <> مع تاغ <strong>@{instagramHandle}</strong></> : ""} لتظهر في صفحتنا الرسمية!
             </p>
           </div>
 
@@ -376,7 +383,7 @@ export default async function HomePage() {
             {igGallery.map((item, idx) => (
               <a
                 key={idx}
-                href="https://instagram.com/5hift.dz"
+                href={instagramUrl}
                 target="_blank"
                 rel="noreferrer"
                 className="group relative aspect-square rounded-xl overflow-hidden bg-[#f2f2f2] block shadow-xs hover:shadow-lg transition"

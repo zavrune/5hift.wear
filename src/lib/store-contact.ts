@@ -3,6 +3,26 @@ export const DEFAULT_STORE_CONTACT = {
   whatsappNumber: "+213555970149",
 } as const;
 
+export const DEFAULT_INSTAGRAM_URL = "https://instagram.com/5hift.dz";
+
+export function getInstagramHandle(instagramUrl: string | null | undefined): string | null {
+  if (!instagramUrl?.trim()) return null;
+
+  try {
+    const parsed = new URL(instagramUrl.trim());
+    if (
+      parsed.protocol !== "https:"
+      || !["instagram.com", "www.instagram.com"].includes(parsed.hostname.toLowerCase())
+    ) return null;
+
+    const handle = parsed.pathname.split("/").filter(Boolean)[0];
+    if (!handle || ["p", "reel", "reels", "stories", "explore"].includes(handle.toLowerCase())) return null;
+    return handle.replace(/^@/, "");
+  } catch {
+    return null;
+  }
+}
+
 /** Return a tel: URL for the exact phone setting, without display-only separators. */
 export function getTelephoneHref(phone: string | null | undefined): string | null {
   if (!phone) return null;

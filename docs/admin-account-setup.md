@@ -38,7 +38,7 @@ Link the local checkout to the Vercel project if it is not already linked, then 
 ```sh
 npx vercel link
 npx vercel env pull .env.local --environment=production
-npm install
+npm ci
 npm run db:admin-bootstrap
 ```
 

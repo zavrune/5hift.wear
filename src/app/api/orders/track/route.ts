@@ -1,68 +1,63 @@
-import { NextResponse } from "next/server";
 import { db } from "@/db";
-import { orders, orderItems } from "@/db/schema";
-import { and, eq, or } from "drizzle-orm";
+import { orderItems, orders } from "@/db/schema";
+import { and, eq } from "drizzle-orm";
+import { createOrderTrackingHandler } from "@/lib/order-tracking";
+import { getTrackingClientIp } from "@/lib/order-tracking-rate-limit";
+import { checkOrderTrackingRateLimit } from "@/lib/order-tracking-rate-limit-db";
 
-export async function POST(request: Request) {
-  try {
-    const { orderNumber, phone } = await request.json();
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
-    if (!orderNumber && !phone) {
-      return NextResponse.json(
-        { error: "يرجى إدخال رقم الطلب أو رقم الهاتف" },
-        { status: 400 }
-      );
-    }
-
-    const conditions = [];
-
-    if (orderNumber) {
-      conditions.push(eq(orders.orderNumber, orderNumber.trim().toUpperCase()));
-    }
-
-    if (phone) {
-      const cleanPhone = phone.replace(/\s+/g, "").replace(/^(\+213|00213)/, "0");
-      conditions.push(eq(orders.phone, cleanPhone));
-    }
-
+const postTrackingRequest = createOrderTrackingHandler({
+  getClientIp: (request) => getTrackingClientIp(request.headers),
+  checkRateLimit: checkOrderTrackingRateLimit,
+  findOrder: async (orderNumber, phone) => {
+    // Both values are mandatory; a match on either one alone is never queried.
     const [order] = await db
-      .select()
+      .select({
+        id: orders.id,
+        orderNumber: orders.orderNumber,
+        firstName: orders.firstName,
+        lastName: orders.lastName,
+        phone: orders.phone,
+        wilayaName: orders.wilayaName,
+        commune: orders.commune,
+        deliveryMethod: orders.deliveryMethod,
+        address: orders.address,
+        notes: orders.notes,
+        subtotal: orders.subtotal,
+        deliveryPrice: orders.deliveryPrice,
+        totalPrice: orders.totalPrice,
+        status: orders.status,
+        createdAt: orders.createdAt,
+        updatedAt: orders.updatedAt,
+      })
       .from(orders)
-      .where(and(...conditions))
+      .where(and(eq(orders.orderNumber, orderNumber), eq(orders.phone, phone)))
       .limit(1);
 
-    if (!order) {
-      return NextResponse.json(
-        { error: "لم يتم العثور على طلب مطابق للمعلومات المدخلة. يرجى التحقق وإعادة المحاولة." },
-        { status: 404 }
-      );
-    }
+    if (!order) return null;
 
     const items = await db
-      .select()
+      .select({
+        id: orderItems.id,
+        productNameAr: orderItems.productNameAr,
+        productNameEn: orderItems.productNameEn,
+        colorName: orderItems.colorName,
+        colorHex: orderItems.colorHex,
+        size: orderItems.size,
+        price: orderItems.price,
+        quantity: orderItems.quantity,
+        totalPrice: orderItems.totalPrice,
+      })
       .from(orderItems)
       .where(eq(orderItems.orderId, order.id));
 
-    return NextResponse.json({
-      success: true,
-      order: {
-        orderNumber: order.orderNumber,
-        firstName: order.firstName,
-        lastName: order.lastName,
-        wilayaName: order.wilayaName,
-        commune: order.commune,
-        deliveryMethod: order.deliveryMethod,
-        totalPrice: order.totalPrice,
-        deliveryPrice: order.deliveryPrice,
-        subtotal: order.subtotal,
-        status: order.status,
-        createdAt: order.createdAt,
-        updatedAt: order.updatedAt,
-        items,
-      },
-    });
-  } catch (err) {
-    console.error("Track order error:", err);
-    return NextResponse.json({ error: "فشل البحث عن الطلب" }, { status: 500 });
-  }
+    const { id: _id, ...publicOrder } = order;
+    return { ...publicOrder, items };
+  },
+});
+
+export async function POST(request: Request) {
+  return postTrackingRequest(request);
 }

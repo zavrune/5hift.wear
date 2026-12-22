@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { Truck, ShieldCheck, RefreshCw, Phone, MessageSquare, MapPin } from "lucide-react";
 import { useStoreContactSettings } from "@/hooks/useStoreContactSettings";
-import { getTelephoneHref, getWhatsAppHref } from "@/lib/store-contact";
+import { DEFAULT_INSTAGRAM_URL, getTelephoneHref, getWhatsAppHref } from "@/lib/store-contact";
 
 export default function Footer() {
   const settings = useStoreContactSettings();
@@ -64,7 +64,7 @@ export default function Footer() {
             </p>
             <div className="flex items-center gap-3 pt-2">
               <a
-                href={settings?.instagramUrl || "https://instagram.com/5hift.dz"}
+                href={settings?.instagramUrl || DEFAULT_INSTAGRAM_URL}
                 target="_blank"
                 rel="noreferrer"
                 className="w-9 h-9 rounded-full bg-[#222] hover:bg-white hover:text-black flex items-center justify-center transition"

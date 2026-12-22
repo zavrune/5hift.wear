@@ -4,8 +4,15 @@ import { db } from "@/db";
 import { productImages, products } from "@/db/schema";
 import { getAdminSession } from "@/lib/auth";
 import { PRODUCT_IMAGE_ROUTE_PREFIX } from "@/lib/product-image-storage";
+import {
+  createProductImageNotFoundResponse,
+  createProductImageResponse,
+  hasValidProductImagePayload,
+  PRODUCT_IMAGE_CACHE_CONTROL,
+} from "@/lib/product-image-access";
 
-const allowedContentTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 export async function GET(
   _request: Request,
@@ -14,7 +21,7 @@ export async function GET(
   try {
     const { token } = await params;
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(token)) {
-      return new NextResponse(null, { status: 404 });
+      return createProductImageNotFoundResponse();
     }
 
     const [image] = await db
@@ -33,24 +40,17 @@ export async function GET(
       )
       .limit(1);
 
-    if (!image?.imageData || !image.contentType || !allowedContentTypes.has(image.contentType)) {
-      return new NextResponse(null, { status: 404 });
+    if (!hasValidProductImagePayload(image)) {
+      return createProductImageNotFoundResponse();
     }
 
-    if (image.productStatus !== "active" && !(await getAdminSession())) {
-      return new NextResponse(null, { status: 404 });
-    }
-
-    return new Response(new Uint8Array(image.imageData), {
-      headers: {
-        "Content-Type": image.contentType,
-        "Content-Length": String(image.imageData.byteLength),
-        "Cache-Control": image.productStatus === "active" ? "public, max-age=3600" : "private, no-store",
-        "X-Content-Type-Options": "nosniff",
-      },
-    });
+    const isAdmin = image.productStatus === "active" ? false : Boolean(await getAdminSession());
+    return createProductImageResponse(image, isAdmin);
   } catch (error) {
     console.error("Fetch product image error:", error);
-    return NextResponse.json({ error: "فشل تحميل صورة المنتج" }, { status: 500 });
+    return NextResponse.json(
+      { error: "فشل تحميل صورة المنتج" },
+      { status: 500, headers: { "Cache-Control": PRODUCT_IMAGE_CACHE_CONTROL } },
+    );
   }
 }

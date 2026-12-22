@@ -71,10 +71,11 @@ export default function AdminProductForm({ initialProduct }: AdminProductFormPro
 
   // Variants state (Color, Hex, Size, Stock)
   const [variants, setVariants] = useState<
-    Array<{ colorNameAr: string; colorNameEn: string; colorHex: string; size: string; stock: number; sku?: string }>
+    Array<{ id?: number; colorNameAr: string; colorNameEn: string; colorHex: string; size: string; stock: number; sku?: string }>
   >(
     initialProduct?.variants?.length > 0
       ? initialProduct.variants.map((v: any) => ({
+          id: v.id,
           colorNameAr: v.colorNameAr,
           colorNameEn: v.colorNameEn,
           colorHex: v.colorHex || "#111111",

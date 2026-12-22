@@ -108,9 +108,14 @@ test("orders require a real matching size/color variant with sufficient stock", 
   assert.match(orderRoute, /variantId: selectedVariant\.id/);
 });
 
-test("Admin Instagram setting is used by the public footer without changing defaults", () => {
+test("homepage and footer share the Admin-configured Instagram setting", () => {
   const footer = readSource("src/components/Footer.tsx");
+  const homepage = readSource("src/app/page.tsx");
   const hook = readSource("src/hooks/useStoreContactSettings.ts");
-  assert.match(footer, /href=\{settings\?\.instagramUrl \|\| "https:\/\/instagram\.com\/5hift\.dz"\}/);
+  assert.match(footer, /href=\{settings\?\.instagramUrl \|\| DEFAULT_INSTAGRAM_URL\}/);
+  assert.match(homepage, /const instagramUrl = settings\?\.instagramUrl \|\| DEFAULT_INSTAGRAM_URL/);
+  assert.match(homepage, /href=\{instagramUrl\}/);
+  assert.match(homepage, /getInstagramHandle\(instagramUrl\)/);
+  assert.doesNotMatch(homepage, /href="https:\/\/instagram\.com\/5hift\.dz"/);
   assert.match(hook, /instagramUrl:\s*typeof data\.settings\.instagramUrl === "string"/);
 });
