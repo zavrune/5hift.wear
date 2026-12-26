@@ -1,5 +1,9 @@
-import { pgTable, serial, varchar, text, integer, boolean, timestamp } from "drizzle-orm/pg-core";
-import { relations } from "drizzle-orm";
+import { bigint, index, pgTable, primaryKey, serial, varchar, text, integer, boolean, timestamp, customType } from "drizzle-orm/pg-core";
+import { relations, sql } from "drizzle-orm";
+
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({
+  dataType: () => "bytea",
+});
 
 export const adminUsers = pgTable("admin_users", {
   id: serial("id").primaryKey(),
@@ -45,10 +49,26 @@ export const productImages = pgTable("product_images", {
   id: serial("id").primaryKey(),
   productId: integer("product_id").references(() => products.id, { onDelete: "cascade" }).notNull(),
   imageUrl: text("image_url").notNull(),
+  imageData: bytea("image_data"),
+  contentType: varchar("content_type", { length: 50 }),
   altText: varchar("alt_text", { length: 255 }),
   displayOrder: integer("display_order").default(0).notNull(),
   isPrimary: boolean("is_primary").default(false).notNull(),
-});
+}, (table) => [
+  index("product_images_uploaded_image_url_idx")
+    .on(table.imageUrl)
+    .where(sql`${table.imageData} IS NOT NULL`),
+]);
+
+// Keep image bytes out of storefront/admin listing queries; uploaded files are served by their image URL.
+export const productImageColumns = {
+  id: productImages.id,
+  productId: productImages.productId,
+  imageUrl: productImages.imageUrl,
+  altText: productImages.altText,
+  displayOrder: productImages.displayOrder,
+  isPrimary: productImages.isPrimary,
+};
 
 export const productVariants = pgTable("product_variants", {
   id: serial("id").primaryKey(),
@@ -58,6 +78,7 @@ export const productVariants = pgTable("product_variants", {
   colorHex: varchar("color_hex", { length: 20 }).default("#111111").notNull(),
   size: varchar("size", { length: 20 }).notNull(), // S, M, L, XL, XXL, etc.
   stock: integer("stock").default(10).notNull(),
+  stockVersion: bigint("stock_version", { mode: "number" }).default(0).notNull(),
   sku: varchar("sku", { length: 100 }),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
@@ -98,7 +119,8 @@ export const orderItems = pgTable("order_items", {
   id: serial("id").primaryKey(),
   orderId: integer("order_id").references(() => orders.id, { onDelete: "cascade" }).notNull(),
   productId: integer("product_id").references(() => products.id, { onDelete: "set null" }),
-  variantId: integer("variant_id").references(() => productVariants.id, { onDelete: "set null" }),
+  // Keep historical order lines attached to their variant; product/variant deletion is blocked when referenced.
+  variantId: integer("variant_id").references(() => productVariants.id, { onDelete: "restrict" }),
   productNameAr: varchar("product_name_ar", { length: 200 }).notNull(),
   productNameEn: varchar("product_name_en", { length: 200 }),
   colorName: varchar("color_name", { length: 50 }),
@@ -108,6 +130,15 @@ export const orderItems = pgTable("order_items", {
   quantity: integer("quantity").default(1).notNull(),
   totalPrice: integer("total_price").notNull(),
 });
+
+export const orderTrackingRateLimits = pgTable("order_tracking_rate_limits", {
+  keyHash: varchar("key_hash", { length: 64 }).notNull(),
+  windowStart: timestamp("window_start", { withTimezone: true }).notNull(),
+  attempts: integer("attempts").default(1).notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.keyHash, table.windowStart], name: "order_tracking_rate_limits_pk" }),
+  index("order_tracking_rate_limits_window_start_idx").on(table.windowStart),
+]);
 
 export const customers = pgTable("customers", {
   id: serial("id").primaryKey(),

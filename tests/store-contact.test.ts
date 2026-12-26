@@ -3,7 +3,9 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { test } from "node:test";
 import {
+  DEFAULT_INSTAGRAM_URL,
   DEFAULT_STORE_CONTACT,
+  getInstagramHandle,
   getTelephoneHref,
   getWhatsAppHref,
   normalizeWhatsAppNumber,
@@ -18,11 +20,20 @@ function collectFiles(directory: string): string[] {
   });
 }
 
-test("store contact defaults match the currently configured public numbers", () => {
+test("store contact and Instagram defaults match the canonical public settings", () => {
   assert.deepEqual(DEFAULT_STORE_CONTACT, {
     phone: "0555970149",
     whatsappNumber: "+213555970149",
   });
+  assert.equal(DEFAULT_INSTAGRAM_URL, "https://instagram.com/5hift.dz");
+});
+
+test("Instagram gallery handles are derived from the configured canonical profile URL", () => {
+  assert.equal(getInstagramHandle("https://instagram.com/another.brand/"), "another.brand");
+  assert.equal(getInstagramHandle("https://www.instagram.com/5hift.dz"), "5hift.dz");
+  assert.equal(getInstagramHandle("https://instagram.com/p/ABC123"), null);
+  assert.equal(getInstagramHandle("javascript:alert(1)"), null);
+  assert.equal(getInstagramHandle(""), null);
 });
 
 test("tel links use the persisted phone value without display separators", () => {

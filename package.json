@@ -1,6 +1,7 @@
 {
   "name": "nextjs-postgresql-template",
   "private": true,
+  "packageManager": "npm@10.9.8",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -12,19 +13,23 @@
     "db:studio": "drizzle-kit studio",
     "db:admin-bootstrap": "tsx src/db/bootstrap-admin.ts",
     "db:seed-wilayas": "tsx src/db/seed-wilayas.ts",
-    "test:auth": "tsx --test tests/*.test.ts"
+    "test:auth": "tsx --test tests/*.test.ts",
+    "test:staging-images": "tsx --test tests/staging-product-image.integration.ts"
   },
   "dependencies": {
+    "busboy": "^1.6.0",
     "dotenv": "17.3.1",
     "drizzle-orm": "0.45.2",
     "lucide-react": "^1.89.0",
     "next": "16.4.6",
     "pg": "8.20.0",
     "react": "19.2.6",
-    "react-dom": "19.2.6"
+    "react-dom": "19.2.6",
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "4.1.17",
+    "@types/busboy": "^1.5.5",
     "@types/node": "22.19.15",
     "@types/pg": "8.18.0",
     "@types/react": "19.2.14",

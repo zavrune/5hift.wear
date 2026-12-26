@@ -1,8 +1,13 @@
 import { NextResponse } from "next/server";
 import { db } from "@/db";
-import { products, productImages, productVariants, categories } from "@/db/schema";
+import { productImageColumns, products, productImages, productVariants, categories } from "@/db/schema";
 import { getAdminSession } from "@/lib/auth";
+import { ProductImageInputError, prepareProductImageRows } from "@/lib/product-image-storage";
+import { ProductRequestError, readProductRequest } from "@/lib/product-request";
+import { getProductStatusCondition } from "@/lib/product-visibility";
 import { and, desc, eq, ilike, or, sql } from "drizzle-orm";
+
+export const runtime = "nodejs";
 
 export async function GET(request: Request) {
   try {
@@ -16,20 +21,15 @@ export async function GET(request: Request) {
     const search = searchParams.get("search");
     const sort = searchParams.get("sort");
     const limit = searchParams.get("limit") ? parseInt(searchParams.get("limit")!, 10) : undefined;
-    const includeAll = searchParams.get("includeAll") === "true"; // For admin
+    const includeAll = searchParams.get("includeAll") === "true";
+
+    if (includeAll && !(await getAdminSession())) {
+      return NextResponse.json({ error: "غير مصرح لك بالقيام بهذه العملية" }, { status: 401 });
+    }
 
     const conditions = [];
-
-    // Filter by status: public defaults to 'active', admin can query all or specific
-    if (!includeAll) {
-      if (status) {
-        conditions.push(eq(products.status, status));
-      } else {
-        conditions.push(eq(products.status, "active"));
-      }
-    } else if (status) {
-      conditions.push(eq(products.status, status));
-    }
+    const statusCondition = getProductStatusCondition(includeAll, status);
+    if (statusCondition) conditions.push(statusCondition);
 
     if (gender && gender !== "all") {
       conditions.push(or(eq(products.gender, gender), eq(products.gender, "unisex")));
@@ -123,7 +123,7 @@ export async function GET(request: Request) {
 
     // Fetch images and variants
     const allImages = await db
-      .select()
+      .select(productImageColumns)
       .from(productImages)
       .where(sql`${productImages.productId} IN ${productIds}`)
       .orderBy(productImages.displayOrder);
@@ -156,7 +156,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    const body = await request.json();
+    const { body, imageFiles } = await readProductRequest(request);
     const {
       nameAr,
       nameEn,
@@ -175,70 +175,73 @@ export async function POST(request: Request) {
       variants = [],
     } = body;
 
-    if (!nameAr || !nameEn || !slug || !price) {
+    if (typeof nameAr !== "string" || !nameAr.trim() || typeof nameEn !== "string" || !nameEn.trim() || typeof slug !== "string" || !slug.trim() || !price) {
       return NextResponse.json({ error: "يرجى ملء الحقول الأساسية المطلوبة" }, { status: 400 });
     }
 
+    const imageRows = await prepareProductImageRows(images, imageFiles, nameAr, false);
     const cleanSlug = slug
       .toLowerCase()
       .trim()
       .replace(/\s+/g, "-")
       .replace(/[^a-z0-9-]/g, "");
 
-    const [newProduct] = await db
-      .insert(products)
-      .values({
-        nameAr: nameAr.trim(),
-        nameEn: nameEn.trim(),
-        slug: cleanSlug,
-        descriptionAr: descriptionAr?.trim() || null,
-        descriptionEn: descriptionEn?.trim() || null,
-        price: parseInt(price, 10),
-        discountPrice: discountPrice ? parseInt(discountPrice, 10) : null,
-        categoryId: categoryId ? parseInt(categoryId, 10) : null,
-        gender: gender || "unisex",
-        status: status || "active",
-        isFeatured: Boolean(isFeatured),
-        isNewArrival: Boolean(isNewArrival),
-        isBestSeller: Boolean(isBestSeller),
-      })
-      .returning();
+    const newProduct = await db.transaction(async (tx) => {
+      const [createdProduct] = await tx
+        .insert(products)
+        .values({
+          nameAr: nameAr.trim(),
+          nameEn: nameEn.trim(),
+          slug: cleanSlug,
+          descriptionAr: descriptionAr?.trim() || null,
+          descriptionEn: descriptionEn?.trim() || null,
+          price: parseInt(price, 10),
+          discountPrice: discountPrice ? parseInt(discountPrice, 10) : null,
+          categoryId: categoryId ? parseInt(categoryId, 10) : null,
+          gender: gender || "unisex",
+          status: status || "active",
+          isFeatured: Boolean(isFeatured),
+          isNewArrival: Boolean(isNewArrival),
+          isBestSeller: Boolean(isBestSeller),
+        })
+        .returning();
 
-    // Insert images
-    if (images.length > 0) {
-      for (let i = 0; i < images.length; i++) {
-        const img = images[i];
-        if (img.imageUrl?.trim()) {
-          await db.insert(productImages).values({
-            productId: newProduct.id,
-            imageUrl: img.imageUrl.trim(),
-            altText: img.altText?.trim() || newProduct.nameAr,
-            displayOrder: i,
-            isPrimary: i === 0 || Boolean(img.isPrimary),
-          });
+      if (imageRows.length > 0) {
+        await tx.insert(productImages).values(imageRows.map((image) => ({
+          productId: createdProduct.id,
+          imageUrl: image.imageUrl,
+          imageData: image.imageData ?? null,
+          contentType: image.contentType ?? null,
+          altText: image.altText,
+          displayOrder: image.displayOrder,
+          isPrimary: image.isPrimary,
+        })));
+      }
+
+      if (variants.length > 0) {
+        for (const variant of variants) {
+          if (variant.size && variant.colorNameAr) {
+            await tx.insert(productVariants).values({
+              productId: createdProduct.id,
+              colorNameAr: variant.colorNameAr.trim(),
+              colorNameEn: variant.colorNameEn?.trim() || variant.colorNameAr.trim(),
+              colorHex: variant.colorHex || "#111111",
+              size: variant.size.trim(),
+              stock: parseInt(variant.stock, 10) || 0,
+              sku: variant.sku?.trim() || `5H-${createdProduct.id}-${variant.size}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`,
+            });
+          }
         }
       }
-    }
 
-    // Insert variants
-    if (variants.length > 0) {
-      for (const v of variants) {
-        if (v.size && v.colorNameAr) {
-          await db.insert(productVariants).values({
-            productId: newProduct.id,
-            colorNameAr: v.colorNameAr.trim(),
-            colorNameEn: v.colorNameEn?.trim() || v.colorNameAr.trim(),
-            colorHex: v.colorHex || "#111111",
-            size: v.size.trim(),
-            stock: parseInt(v.stock, 10) || 0,
-            sku: v.sku?.trim() || `5H-${newProduct.id}-${v.size}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`,
-          });
-        }
-      }
-    }
+      return createdProduct;
+    });
 
     return NextResponse.json({ success: true, product: newProduct });
   } catch (err: any) {
+    if (err instanceof ProductRequestError || err instanceof ProductImageInputError) {
+      return NextResponse.json({ error: err.message }, { status: err.status });
+    }
     console.error("Create product error:", err);
     if (err?.code === "23505") {
       return NextResponse.json({ error: "الاسم المستعار (slug) مستخدم بالفعل لمنتج آخر" }, { status: 400 });

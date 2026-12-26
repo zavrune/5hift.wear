@@ -1,8 +1,14 @@
 import { NextResponse } from "next/server";
 import { db } from "@/db";
-import { orders, orderItems, productVariants, products, productImages } from "@/db/schema";
+import { productImageColumns, orders, orderItems, productVariants, products, productImages } from "@/db/schema";
 import { getAdminSession } from "@/lib/auth";
-import { eq, sql } from "drizzle-orm";
+import {
+  applyOrderLifecycleUpdate,
+  OrderLifecycleError,
+  type OrderLifecyclePatch,
+  type OrderLifecycleTransaction,
+} from "@/lib/order-lifecycle";
+import { and, eq, gte, sql } from "drizzle-orm";
 
 export async function GET(
   _request: Request,
@@ -53,7 +59,7 @@ export async function GET(
     let images: any[] = [];
     if (productIds.length > 0) {
       images = await db
-        .select()
+        .select(productImageColumns)
         .from(productImages)
         .where(sql`${productImages.productId} IN ${productIds}`);
     }
@@ -97,85 +103,87 @@ export async function PATCH(
   try {
     const body = await request.json();
     const { status, internalNotes } = body;
+    const patch: OrderLifecyclePatch = {
+      status,
+      ...(internalNotes === undefined ? {} : { internalNotes }),
+    };
 
-    const [order] = await db
-      .select()
-      .from(orders)
-      .where(eq(orders.id, orderId))
-      .limit(1);
+    const updated = await db.transaction(async (tx) =>
+      applyOrderLifecycleUpdate(
+        {
+          lockOrder: async (id) => {
+            const [order] = await tx
+              .select()
+              .from(orders)
+              .where(eq(orders.id, id))
+              .limit(1)
+              .for("update");
+            return order ?? null;
+          },
+          getOrderItems: (id) =>
+            tx
+              .select({ variantId: orderItems.variantId, quantity: orderItems.quantity })
+              .from(orderItems)
+              .where(eq(orderItems.orderId, id)),
+          decrementStockIfAvailable: async (variantId, quantity) => {
+            const [updatedVariant] = await tx
+              .update(productVariants)
+              .set({
+                stock: sql`${productVariants.stock} - ${quantity}`,
+                stockVersion: sql`${productVariants.stockVersion} + 1`,
+              })
+              .where(and(eq(productVariants.id, variantId), gte(productVariants.stock, quantity)))
+              .returning({ id: productVariants.id });
+            return Boolean(updatedVariant);
+          },
+          restoreStock: async (variantId, quantity) => {
+            const [updatedVariant] = await tx
+              .update(productVariants)
+              .set({
+                stock: sql`${productVariants.stock} + ${quantity}`,
+                stockVersion: sql`${productVariants.stockVersion} + 1`,
+              })
+              .where(eq(productVariants.id, variantId))
+              .returning({ id: productVariants.id });
+            return Boolean(updatedVariant);
+          },
+          updateOrder: async (id, update) => {
+            const [updatedOrder] = await tx
+              .update(orders)
+              .set({
+                status: update.status,
+                stockDeducted: update.stockDeducted,
+                updatedAt: update.updatedAt,
+                ...(update.internalNotes === undefined ? {} : { internalNotes: update.internalNotes }),
+              })
+              .where(eq(orders.id, id))
+              .returning();
+            return updatedOrder ?? null;
+          },
+        } satisfies OrderLifecycleTransaction<typeof orders.$inferSelect>,
+        orderId,
+        patch,
+      )
+    );
 
-    if (!order) {
+    if (!updated) {
       return NextResponse.json({ error: "الطلب غير موجود" }, { status: 404 });
     }
 
-    const updateFields: Record<string, any> = {
-      updatedAt: new Date(),
-    };
-
-    if (internalNotes !== undefined) {
-      updateFields.internalNotes = internalNotes;
-    }
-
-    if (status && status !== order.status) {
-      const validStatuses = ["pending", "confirmed", "preparing", "shipped", "delivered", "cancelled"];
-      if (!validStatuses.includes(status)) {
-        return NextResponse.json({ error: "حالة الطلب غير صالحة" }, { status: 400 });
-      }
-
-      updateFields.status = status;
-
-      // INVENTORY DECREASE LOGIC:
-      // When moving to confirmed/preparing/shipped/delivered and stock was not yet deducted:
-      const isConfirmedState = ["confirmed", "preparing", "shipped", "delivered"].includes(status);
-      if (isConfirmedState && !order.stockDeducted) {
-        const items = await db
-          .select()
-          .from(orderItems)
-          .where(eq(orderItems.orderId, order.id));
-
-        for (const item of items) {
-          if (item.variantId) {
-            await db
-              .update(productVariants)
-              .set({
-                stock: sql`GREATEST(0, ${productVariants.stock} - ${item.quantity})`,
-              })
-              .where(eq(productVariants.id, item.variantId));
-          }
-        }
-        updateFields.stockDeducted = true;
-      }
-
-      // INVENTORY RESTORATION LOGIC:
-      // If moving to cancelled AND stock was deducted, restore stock once and set stockDeducted = false:
-      if (status === "cancelled" && order.stockDeducted) {
-        const items = await db
-          .select()
-          .from(orderItems)
-          .where(eq(orderItems.orderId, order.id));
-
-        for (const item of items) {
-          if (item.variantId) {
-            await db
-              .update(productVariants)
-              .set({
-                stock: sql`${productVariants.stock} + ${item.quantity}`,
-              })
-              .where(eq(productVariants.id, item.variantId));
-          }
-        }
-        updateFields.stockDeducted = false;
-      }
-    }
-
-    const [updated] = await db
-      .update(orders)
-      .set(updateFields)
-      .where(eq(orders.id, orderId))
-      .returning();
-
     return NextResponse.json({ success: true, order: updated });
   } catch (err) {
+    if (err instanceof OrderLifecycleError) {
+      if (err.code === "invalid-status") {
+        return NextResponse.json({ error: "حالة الطلب غير صالحة" }, { status: 400 });
+      }
+      if (err.code === "insufficient-stock") {
+        return NextResponse.json({ error: "الكمية المطلوبة غير متوفرة في المخزون" }, { status: 409 });
+      }
+      if (err.code === "missing-variant") {
+        return NextResponse.json({ error: "أحد المنتجات لم يعد متوفراً لإعادة المخزون" }, { status: 409 });
+      }
+    }
+
     console.error("Order patch error:", err);
     return NextResponse.json({ error: "فشل تحديث الطلب" }, { status: 500 });
   }

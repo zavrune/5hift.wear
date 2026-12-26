@@ -15,6 +15,7 @@ type Variant = {
   colorHex: string;
   size: string;
   stock: number;
+  stockVersion: number;
   sku: string | null;
   imageUrl: string | null;
 };
@@ -69,11 +70,18 @@ export default function AdminInventoryManager({ initialLowStock = false }: { ini
       const response = await fetch("/api/inventory", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ variantId: variant.id, stock }),
+        body: JSON.stringify({
+          variantId: variant.id,
+          stock,
+          expectedStock: variant.stock,
+          expectedStockVersion: variant.stockVersion,
+        }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "تعذر تحديث الكمية");
-      setVariants((current) => current.map((item) => item.id === variant.id ? { ...item, stock: data.variant.stock } : item));
+      setVariants((current) => current.map((item) => item.id === variant.id
+        ? { ...item, stock: data.variant.stock, stockVersion: data.variant.stockVersion }
+        : item));
       setStockDrafts((current) => ({ ...current, [variant.id]: String(data.variant.stock) }));
       setNotice("تم حفظ كمية المخزون.");
     } catch (cause) {

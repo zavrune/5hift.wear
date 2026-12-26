@@ -11,7 +11,7 @@ import {
   customers,
 } from "./schema";
 import { ALGERIA_WILAYAS } from "../lib/algeria-data";
-import { DEFAULT_STORE_CONTACT } from "../lib/store-contact";
+import { DEFAULT_INSTAGRAM_URL, DEFAULT_STORE_CONTACT } from "../lib/store-contact";
 import { count, eq } from "drizzle-orm";
 
 export async function runSeed() {
@@ -26,7 +26,7 @@ export async function runSeed() {
       tagline: "SHIFT YOUR STYLE.",
       phone: DEFAULT_STORE_CONTACT.phone,
       whatsappNumber: DEFAULT_STORE_CONTACT.whatsappNumber,
-      instagramUrl: "https://instagram.com/5hift.dz",
+      instagramUrl: DEFAULT_INSTAGRAM_URL,
       announcementBar: "توصيل سريع لكافة الـ 58 ولاية جزائرية 🇩🇿 | الدفع عند الاستلام بعد المعاينة",
       announcementActive: true,
       heroHeadline: "SHIFT YOUR STYLE",

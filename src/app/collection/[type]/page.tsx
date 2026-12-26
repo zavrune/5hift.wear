@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { db } from "@/db";
-import { products, productImages, productVariants, categories } from "@/db/schema";
+import { productImageColumns, products, productImages, productVariants, categories } from "@/db/schema";
 import Header from "@/components/Header";
 import AnnouncementBar from "@/components/AnnouncementBar";
 import Footer from "@/components/Footer";
@@ -81,7 +81,7 @@ export default async function CollectionPage({ params }: PageProps) {
 
   if (pIds.length > 0) {
     images = await db
-      .select()
+      .select(productImageColumns)
       .from(productImages)
       .where(sql`${productImages.productId} IN ${pIds}`)
       .orderBy(productImages.displayOrder);

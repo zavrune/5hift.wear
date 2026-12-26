@@ -16,6 +16,12 @@ import {
   ChevronDown,
 } from "lucide-react";
 import { ProductVariantItem, WilayaItem } from "@/lib/types";
+import {
+  CUSTOM_COMMUNE_OPTION,
+  selectCommuneOption,
+  updateCustomCommune,
+  type CommuneSelection,
+} from "@/lib/commune-selection";
 
 interface DirectCheckoutFormProps {
   productId: number;
@@ -101,7 +107,7 @@ export default function DirectCheckoutForm({
   const [lastName, setLastName] = useState("");
   const [phone, setPhone] = useState("");
   const [selectedWilayaCode, setSelectedWilayaCode] = useState<number>(16); // Default 16 - Alger
-  const [commune, setCommune] = useState("");
+  const [communeSelection, setCommuneSelection] = useState<CommuneSelection>({ mode: "listed", value: "" });
   const [deliveryMethod, setDeliveryMethod] = useState<"home" | "office">("home");
   const [address, setAddress] = useState("");
   const [notes, setNotes] = useState("");
@@ -125,7 +131,7 @@ export default function DirectCheckoutForm({
           // Set initial commune if Alger
           const alger = data.wilayas.find((w: WilayaItem) => w.code === 16);
           if (alger && alger.communes && alger.communes.length > 0) {
-            setCommune(alger.communes[0]);
+            setCommuneSelection(selectCommuneOption(alger.communes[0]));
           }
         }
       })
@@ -160,9 +166,9 @@ export default function DirectCheckoutForm({
     setWilayaSearch("");
     const target = wilayasList.find((w) => w.code === code);
     if (target && target.communes && target.communes.length > 0) {
-      setCommune(target.communes[0]);
+      setCommuneSelection(selectCommuneOption(target.communes[0]));
     } else {
-      setCommune("");
+      setCommuneSelection(selectCommuneOption(""));
     }
     if (target?.isDeliveryActive && deliveryMethod === "home" && target.homePrice === null && target.officePrice !== null) {
       setDeliveryMethod("office");
@@ -205,7 +211,7 @@ export default function DirectCheckoutForm({
     const cleanPhone = phone.replace(/\s+/g, "").replace(/^(\+213|00213)/, "0");
     const phoneRegex = /^0(5|6|7|2)[0-9]{8}$/;
     if (!phoneRegex.test(cleanPhone)) {
-      setErrorMessage("يرجى إدخال رقم هاتف جزائري صحيح يبدأ بـ 05 أو 06 أو 07 مكون من 10 أرقام");
+      setErrorMessage("يرجى إدخال رقم هاتف جزائري صحيح من 10 أرقام يبدأ بـ 02 أو 05 أو 06 أو 07");
       return;
     }
 
@@ -219,7 +225,7 @@ export default function DirectCheckoutForm({
       return;
     }
 
-    if (!commune.trim()) {
+    if (!communeSelection.value.trim()) {
       setErrorMessage("يرجى اختيار أو كتابة البلدية");
       return;
     }
@@ -254,7 +260,7 @@ export default function DirectCheckoutForm({
           lastName: lastName.trim(),
           phone: cleanPhone,
           wilayaCode: selectedWilayaCode,
-          commune: commune.trim(),
+          commune: communeSelection.value.trim(),
           deliveryMethod,
           address: address.trim(),
           notes: notes.trim(),
@@ -267,8 +273,19 @@ export default function DirectCheckoutForm({
         throw new Error(data.error || "فشل تسجيل الطلب");
       }
 
-      // Redirect directly to Order Confirmation
-      router.push(`/order-confirmation/${data.orderNumber}`);
+      // Keep the registered phone in this tab only so the confirmation page can
+      // verify the order without putting personal data in the URL.
+      try {
+        window.sessionStorage.setItem("5hift.order-confirmation", JSON.stringify({
+          orderNumber: data.orderNumber,
+          phone: cleanPhone,
+          expiresAt: Date.now() + 15 * 60 * 1000,
+        }));
+      } catch {
+        // Session storage is optional; the confirmation page will ask for the phone.
+      }
+
+      router.push(`/order-confirmation/${encodeURIComponent(data.orderNumber)}`);
     } catch (err: any) {
       console.error("Order submit failed:", err);
       setErrorMessage(err.message || "حدث خطأ غير متوقع، يرجى المحاولة لاحقاً");
@@ -556,8 +573,8 @@ export default function DirectCheckoutForm({
               {availableCommunes.length > 0 ? (
                 <div className="space-y-1">
                   <select
-                    value={commune}
-                    onChange={(e) => setCommune(e.target.value)}
+                    value={communeSelection.mode === "custom" ? CUSTOM_COMMUNE_OPTION : communeSelection.value}
+                    onChange={(e) => setCommuneSelection(selectCommuneOption(e.target.value))}
                     className="w-full px-3.5 py-2.5 rounded-lg border border-[#e5e5e5] focus:border-[#111111] text-sm bg-white outline-none"
                   >
                     {availableCommunes.map((c) => (
@@ -565,14 +582,15 @@ export default function DirectCheckoutForm({
                         {c}
                       </option>
                     ))}
-                    <option value="__custom">-- بلدية أخرى (أدخل يدوياً) --</option>
+                    <option value={CUSTOM_COMMUNE_OPTION}>-- بلدية أخرى (أدخل يدوياً) --</option>
                   </select>
-                  {commune === "__custom" && (
+                  {communeSelection.mode === "custom" && (
                     <input
                       type="text"
+                      value={communeSelection.value}
                       placeholder="اكتب اسم بلديتك هنا..."
                       required
-                      onChange={(e) => setCommune(e.target.value)}
+                      onChange={(e) => setCommuneSelection(updateCustomCommune(e.target.value))}
                       className="w-full px-3 py-2 rounded-lg border border-[#e5e5e5] text-xs mt-1"
                     />
                   )}
@@ -581,8 +599,8 @@ export default function DirectCheckoutForm({
                 <input
                   type="text"
                   required
-                  value={commune}
-                  onChange={(e) => setCommune(e.target.value)}
+                  value={communeSelection.value}
+                  onChange={(e) => setCommuneSelection(updateCustomCommune(e.target.value))}
                   placeholder="اسم البلدية"
                   className="w-full px-3.5 py-2.5 rounded-lg border border-[#e5e5e5] text-sm outline-none"
                 />

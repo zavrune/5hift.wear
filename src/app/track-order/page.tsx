@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useTransition } from "react";
+import { useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Header from "@/components/Header";
 import AnnouncementBar from "@/components/AnnouncementBar";
@@ -26,18 +26,17 @@ import { Suspense } from "react";
 function TrackOrderContent() {
   const searchParams = useSearchParams();
   const initialOrder = searchParams.get("order") || "";
-  const initialPhone = searchParams.get("phone") || "";
   const storeContact = useStoreContactSettings();
 
   const [orderNumber, setOrderNumber] = useState(initialOrder);
-  const [phone, setPhone] = useState(initialPhone);
+  const [phone, setPhone] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [orderData, setOrderData] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
 
   const fetchTracking = async (ord: string, ph: string) => {
-    if (!ord.trim() && !ph.trim()) {
-      setError("يرجى إدخال رقم الطلب أو رقم الهاتف");
+    if (!ord.trim() || !ph.trim()) {
+      setError("يرجى إدخال رقم الطلب ورقم الهاتف المسجل معاً");
       return;
     }
 
@@ -66,12 +65,6 @@ function TrackOrderContent() {
       setIsLoading(false);
     }
   };
-
-  useEffect(() => {
-    if (initialOrder || initialPhone) {
-      fetchTracking(initialOrder, initialPhone);
-    }
-  }, [initialOrder, initialPhone]);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -122,7 +115,7 @@ function TrackOrderContent() {
               تتبع مسار طلبك في 5HIFT
             </h1>
             <p className="text-xs sm:text-sm text-[#858585] max-w-md mx-auto">
-              أدخل رقم الطلب (مثل 5HIFT-2503-XXXX) أو رقم هاتفك الذي سجلت به الطلب للاطلاع على حالته الحالية.
+              أدخل رقم الطلب ورقم الهاتف المسجل معاً للتحقق من ملكية الطلب والاطلاع على حالته الحالية.
             </p>
           </div>
 
@@ -132,22 +125,24 @@ function TrackOrderContent() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-[#111111] mb-1">
-                    رقم الطلب (Order Number):
+                    رقم الطلب (إلزامي):
                   </label>
                   <input
                     type="text"
+                    required
                     value={orderNumber}
                     onChange={(e) => setOrderNumber(e.target.value)}
-                    placeholder="مثال: 5HIFT-2503-8492"
+                    placeholder="مثال: 5HIFT-... (من رسالة التأكيد)"
                     className="w-full px-3.5 py-2.5 rounded-lg border border-[#e5e5e5] text-sm font-mono uppercase focus:border-[#111111] focus:ring-1 focus:ring-[#111111] outline-none"
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-[#111111] mb-1">
-                    أو رقم الهاتف المسجل:
+                    رقم الهاتف المسجل (إلزامي):
                   </label>
                   <input
                     type="tel"
+                    required
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="05 / 06 / 07 XX XX XX XX"
