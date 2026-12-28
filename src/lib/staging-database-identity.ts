@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 
 /**
- * A PostgreSQL connection configuration derived from the URL authority only.
- * Password is needed only by pg.Pool and is never included in fingerprints or
- * error messages. Target-affecting query parameters are rejected.
+ * A PostgreSQL connection configuration derived from the URL authority plus
+ * explicitly validated transport/authentication settings. Password is needed
+ * only by pg.Pool and is never included in fingerprints or error messages.
  */
 export interface NormalizedPostgresConnectionSettings {
   host: string;
@@ -13,17 +13,20 @@ export interface NormalizedPostgresConnectionSettings {
   password: string;
   /** Explicit TLS setting prevents node-postgres from consulting PGSSLMODE. */
   ssl: false | Record<string, never>;
+  /** pg's opt-in for SCRAM-SHA-256-PLUS when the server offers it. */
+  enableChannelBinding?: boolean;
 }
 
 const SUPPORTED_SSL_MODES = new Set(["prefer", "require", "verify-ca", "verify-full"]);
+const SUPPORTED_CHANNEL_BINDING_MODES = new Set(["disable", "prefer", "require"]);
 
 /**
  * Parse the subset of PostgreSQL URLs this app supports into the exact values
  * passed to pg.Pool. pg-connection-string applies query parameters before the
  * authority and can therefore let `?host=`, `?port=`, or `?user=` override the
- * apparent target. To avoid relying on that second interpretation, only the
- * TLS mode is accepted in the query and the returned config has no URL to
- * reinterpret.
+ * apparent target. Only TLS mode and SCRAM channel-binding mode are accepted
+ * as query settings; all target overrides and other implicit driver options
+ * are rejected, and the returned config has no URL to reinterpret.
  */
 export function parsePostgresConnectionString(connectionString: string): NormalizedPostgresConnectionSettings {
   let url: URL;
@@ -44,11 +47,20 @@ export function parsePostgresConnectionString(connectionString: string): Normali
   }
 
   const queryEntries = [...url.searchParams.entries()];
-  if (queryEntries.some(([key]) => key !== "sslmode")) {
+  const supportedQueryParameters = new Set(["sslmode", "channel_binding"]);
+  if (queryEntries.some(([key]) => !supportedQueryParameters.has(key))) {
     throw new Error("PostgreSQL connection URL contains unsupported query parameters; target overrides are not allowed.");
   }
-  if (queryEntries.filter(([key]) => key === "sslmode").length > 1) {
+
+  const queryParameterCounts = new Map<string, number>();
+  for (const [key] of queryEntries) {
+    queryParameterCounts.set(key, (queryParameterCounts.get(key) ?? 0) + 1);
+  }
+  if ((queryParameterCounts.get("sslmode") ?? 0) > 1) {
     throw new Error("PostgreSQL connection URL contains duplicate TLS settings.");
+  }
+  if ((queryParameterCounts.get("channel_binding") ?? 0) > 1) {
+    throw new Error("PostgreSQL connection URL contains duplicate channel-binding settings.");
   }
 
   const sslModeValue = url.searchParams.get("sslmode");
@@ -58,6 +70,15 @@ export function parsePostgresConnectionString(connectionString: string): Normali
   const sslMode = sslModeValue?.toLowerCase();
   if (sslMode && !SUPPORTED_SSL_MODES.has(sslMode)) {
     throw new Error("PostgreSQL connection URL uses an unsupported TLS mode.");
+  }
+
+  const channelBindingValue = url.searchParams.get("channel_binding");
+  if (channelBindingValue !== null && !channelBindingValue.trim()) {
+    throw new Error("PostgreSQL connection URL contains an empty channel-binding mode.");
+  }
+  const channelBindingMode = channelBindingValue?.toLowerCase();
+  if (channelBindingMode && !SUPPORTED_CHANNEL_BINDING_MODES.has(channelBindingMode)) {
+    throw new Error("PostgreSQL connection URL uses an unsupported channel-binding mode.");
   }
 
   let user: string;
@@ -90,11 +111,17 @@ export function parsePostgresConnectionString(connectionString: string): Normali
     password,
     // pg defaults to plaintext when sslmode is absent, but otherwise consults
     // PGSSLMODE. Pin both cases so environment variables cannot alter the Pool.
-    ssl: sslMode ? {} : false,
+    // Channel binding requires TLS, so prefer/require also pin TLS on when the
+    // URL omits sslmode. `enableChannelBinding` maps to pg's native opt-in;
+    // pg-connection-string itself does not apply channel_binding query values.
+    ssl: sslMode || channelBindingMode === "prefer" || channelBindingMode === "require" ? {} : false,
+    ...(channelBindingMode === undefined
+      ? {}
+      : { enableChannelBinding: channelBindingMode !== "disable" }),
   };
 }
 
-/** Build the complete, URL-only config passed to application and cleanup Pools. */
+/** Build the complete normalized config passed to Pools without retaining the raw URL. */
 export function buildPostgresPoolConfig(connectionString: string): NormalizedPostgresConnectionSettings {
   const settings = parsePostgresConnectionString(connectionString);
   return {
@@ -104,14 +131,17 @@ export function buildPostgresPoolConfig(connectionString: string): NormalizedPos
     user: settings.user,
     password: settings.password,
     ssl: settings.ssl,
+    ...(settings.enableChannelBinding === undefined
+      ? {}
+      : { enableChannelBinding: settings.enableChannelBinding }),
   };
 }
 
 /**
  * Return a non-secret fingerprint for the effective PostgreSQL target and the
  * identity observed by a connection. The URL is normalized using the same
- * authority-only settings passed to pg.Pool, including whether TLS is enabled;
- * passwords and query overrides are never included.
+ * validated target and TLS settings passed to pg.Pool; passwords and
+ * query-based target overrides are never included.
  */
 export function createStagingDatabaseFingerprint(
   connection: string | NormalizedPostgresConnectionSettings,

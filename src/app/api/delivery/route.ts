@@ -3,25 +3,14 @@ import { db } from "@/db";
 import { wilayas } from "@/db/schema";
 import { getAdminSession } from "@/lib/auth";
 import { asc, eq } from "drizzle-orm";
-
-function parsePrice(value: unknown): number | null {
-  if (value === null || value === "") return null;
-  const price = typeof value === "number" ? value : Number(value);
-  if (!Number.isSafeInteger(price) || price < 0) throw new Error("INVALID_PRICE");
-  return price;
-}
+import {
+  parseDeliveryCommunes,
+  parseDeliveryPrice,
+  resolveDeliveryActive,
+} from "@/lib/delivery-settings";
 
 function formatWilaya<T extends { communes: string | null }>(wilaya: T) {
-  let communes: string[] = [];
-  if (wilaya.communes) {
-    try {
-      const parsed: unknown = JSON.parse(wilaya.communes);
-      if (Array.isArray(parsed) && parsed.every((item) => typeof item === "string")) communes = parsed;
-    } catch {
-      communes = [];
-    }
-  }
-  return { ...wilaya, communes };
+  return { ...wilaya, communes: parseDeliveryCommunes(wilaya.communes) };
 }
 
 export async function GET() {
@@ -52,13 +41,16 @@ export async function PATCH(request: Request) {
         const [existing] = await db.select().from(wilayas).where(eq(wilayas.code, code)).limit(1);
         if (!existing) continue;
         const updateData: Partial<typeof existing> = {};
-        if (item.homePrice !== undefined) updateData.homePrice = parsePrice(item.homePrice);
-        if (item.officePrice !== undefined) updateData.officePrice = parsePrice(item.officePrice);
+        if (item.homePrice !== undefined) updateData.homePrice = parseDeliveryPrice(item.homePrice);
+        if (item.officePrice !== undefined) updateData.officePrice = parseDeliveryPrice(item.officePrice);
         const nextHome = updateData.homePrice === undefined ? existing.homePrice : updateData.homePrice;
         const nextOffice = updateData.officePrice === undefined ? existing.officePrice : updateData.officePrice;
-        updateData.isDeliveryActive = typeof item.isDeliveryActive === "boolean"
-          ? item.isDeliveryActive && (nextHome !== null || nextOffice !== null)
-          : existing.isDeliveryActive && (nextHome !== null || nextOffice !== null);
+        updateData.isDeliveryActive = resolveDeliveryActive(
+          item.isDeliveryActive,
+          existing.isDeliveryActive,
+          nextHome,
+          nextOffice,
+        );
         await db.update(wilayas).set(updateData).where(eq(wilayas.code, code));
         count++;
       }
@@ -73,8 +65,8 @@ export async function PATCH(request: Request) {
     if (!existing) return NextResponse.json({ error: "الولاية غير موجودة" }, { status: 404 });
 
     const updateData: Partial<typeof existing> = {};
-    if (body.homePrice !== undefined) updateData.homePrice = parsePrice(body.homePrice);
-    if (body.officePrice !== undefined) updateData.officePrice = parsePrice(body.officePrice);
+    if (body.homePrice !== undefined) updateData.homePrice = parseDeliveryPrice(body.homePrice);
+    if (body.officePrice !== undefined) updateData.officePrice = parseDeliveryPrice(body.officePrice);
     if (body.communes !== undefined) updateData.communes = JSON.stringify(body.communes);
 
     const nextHome = updateData.homePrice === undefined ? existing.homePrice : updateData.homePrice;
@@ -82,11 +74,12 @@ export async function PATCH(request: Request) {
     if (body.isDeliveryActive !== undefined && typeof body.isDeliveryActive !== "boolean") {
       return NextResponse.json({ error: "حالة التوصيل غير صالحة" }, { status: 400 });
     }
-    updateData.isDeliveryActive = body.isDeliveryActive === true
-      ? nextHome !== null || nextOffice !== null
-      : body.isDeliveryActive === false
-        ? false
-        : existing.isDeliveryActive && (nextHome !== null || nextOffice !== null);
+    updateData.isDeliveryActive = resolveDeliveryActive(
+      body.isDeliveryActive,
+      existing.isDeliveryActive,
+      nextHome,
+      nextOffice,
+    );
 
     const [updated] = await db
       .update(wilayas)

@@ -1,4 +1,4 @@
-import { bigint, index, pgTable, primaryKey, serial, varchar, text, integer, boolean, timestamp, customType } from "drizzle-orm/pg-core";
+import { bigint, check, index, pgTable, primaryKey, serial, uniqueIndex, varchar, text, integer, boolean, timestamp, customType } from "drizzle-orm/pg-core";
 import { relations, sql } from "drizzle-orm";
 
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({
@@ -130,6 +130,44 @@ export const orderItems = pgTable("order_items", {
   quantity: integer("quantity").default(1).notNull(),
   totalPrice: integer("total_price").notNull(),
 });
+
+// Carrier credentials are encrypted by the server before reaching this table.
+// Provider identifiers are stable keys (e.g. "dhd-ecotrack") so providers can be added modularly.
+export const shippingCompanies = pgTable("shipping_companies", {
+  provider: varchar("provider", { length: 50 }).primaryKey(),
+  enabled: boolean("enabled").default(false).notNull(),
+  encryptedToken: text("encrypted_token"),
+  lastConnectionTestAt: timestamp("last_connection_test_at", { withTimezone: true }),
+  lastConnectionTestOk: boolean("last_connection_test_ok"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("shipping_companies_single_enabled_uq")
+    .on(table.enabled)
+    .where(sql`${table.enabled} = true`),
+]);
+
+export const shippingShipments = pgTable("shipping_shipments", {
+  id: serial("id").primaryKey(),
+  orderId: integer("order_id").references(() => orders.id, { onDelete: "restrict" }).notNull(),
+  provider: varchar("provider", { length: 50 }).references(() => shippingCompanies.provider, { onDelete: "restrict" }).notNull(),
+  trackingNumber: varchar("tracking_number", { length: 120 }),
+  status: varchar("status", { length: 30 }).notNull(),
+  providerStatus: varchar("provider_status", { length: 100 }),
+  failurePhase: varchar("failure_phase", { length: 30 }),
+  retryable: boolean("retryable").default(false).notNull(),
+  attemptCount: integer("attempt_count").default(1).notNull(),
+  lastError: text("last_error"),
+  lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("shipping_shipments_order_id_uq").on(table.orderId),
+  uniqueIndex("shipping_shipments_provider_tracking_uq")
+    .on(table.provider, table.trackingNumber)
+    .where(sql`${table.trackingNumber} IS NOT NULL`),
+  index("shipping_shipments_status_updated_idx").on(table.status, table.updatedAt),
+  check("shipping_shipments_attempt_count_positive", sql`${table.attemptCount} > 0`),
+]);
 
 export const orderTrackingRateLimits = pgTable("order_tracking_rate_limits", {
   keyHash: varchar("key_hash", { length: 64 }).notNull(),

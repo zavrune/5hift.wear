@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import {
   Search,
@@ -14,26 +14,44 @@ import {
   ChevronDown,
 } from "lucide-react";
 
+interface OrderRequestOptions {
+  statusFilter: string;
+  search: string;
+  startDate: string;
+  endDate: string;
+  signal?: AbortSignal;
+}
+
+async function requestOrders({ statusFilter, search, startDate, endDate, signal }: OrderRequestOptions) {
+  const params = new URLSearchParams();
+  if (statusFilter && statusFilter !== "all") params.append("status", statusFilter);
+  if (search.trim()) params.append("search", search.trim());
+  if (startDate) params.append("startDate", startDate);
+  if (endDate) params.append("endDate", endDate);
+
+  const res = await fetch(`/api/orders?${params.toString()}`, signal ? { signal } : {});
+  const data = await res.json();
+  return data.orders || [];
+}
+
 export default function AdminOrdersTable() {
   const [orders, setOrders] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState("all");
   const [search, setSearch] = useState("");
+  const searchRef = useRef("");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
 
   const loadOrders = async () => {
     setLoading(true);
     try {
-      const params = new URLSearchParams();
-      if (statusFilter && statusFilter !== "all") params.append("status", statusFilter);
-      if (search.trim()) params.append("search", search.trim());
-      if (startDate) params.append("startDate", startDate);
-      if (endDate) params.append("endDate", endDate);
-
-      const res = await fetch(`/api/orders?${params.toString()}`);
-      const data = await res.json();
-      setOrders(data.orders || []);
+      setOrders(await requestOrders({
+        statusFilter,
+        search,
+        startDate,
+        endDate,
+      }));
     } catch (err) {
       console.error("Load orders error", err);
     } finally {
@@ -42,11 +60,34 @@ export default function AdminOrdersTable() {
   };
 
   useEffect(() => {
-    loadOrders();
+    const controller = new AbortController();
+
+    requestOrders({
+      statusFilter,
+      search: searchRef.current,
+      startDate,
+      endDate,
+      signal: controller.signal,
+    })
+      .then((nextOrders) => {
+        if (!controller.signal.aborted) setOrders(nextOrders);
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted) console.error("Load orders error", err);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+
+    return () => controller.abort();
   }, [statusFilter, startDate, endDate]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    loadOrders();
+  };
+
+  const refreshOrders = () => {
     loadOrders();
   };
 
@@ -95,7 +136,10 @@ export default function AdminOrdersTable() {
             <input
               type="text"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                searchRef.current = e.target.value;
+                setSearch(e.target.value);
+              }}
               placeholder="ابحث برقم الطلب، اسم الزبون، أو رقم الهاتف..."
               className="w-full pl-4 pr-10 py-2.5 text-xs sm:text-sm rounded-xl border border-[#e5e5e5] focus:border-[#111111] focus:ring-1 focus:ring-[#111111] outline-none"
             />
@@ -125,7 +169,11 @@ export default function AdminOrdersTable() {
             ].map((tab) => (
               <button
                 key={tab.id}
-                onClick={() => setStatusFilter(tab.id)}
+                onClick={() => {
+                  if (statusFilter === tab.id) return;
+                  setLoading(true);
+                  setStatusFilter(tab.id);
+                }}
                 className={`px-3 py-1.5 rounded-lg font-bold transition ${
                   statusFilter === tab.id
                     ? "bg-[#111111] text-white"
@@ -143,19 +191,26 @@ export default function AdminOrdersTable() {
             <input
               type="date"
               value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
+              onChange={(e) => {
+                setLoading(true);
+                setStartDate(e.target.value);
+              }}
               className="px-2.5 py-1 rounded border border-[#e5e5e5] text-xs outline-none bg-white"
             />
             <span className="text-[#858585]">إلى:</span>
             <input
               type="date"
               value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
+              onChange={(e) => {
+                setLoading(true);
+                setEndDate(e.target.value);
+              }}
               className="px-2.5 py-1 rounded border border-[#e5e5e5] text-xs outline-none bg-white"
             />
             {(startDate || endDate) && (
               <button
                 onClick={() => {
+                  setLoading(true);
                   setStartDate("");
                   setEndDate("");
                 }}
@@ -175,7 +230,7 @@ export default function AdminOrdersTable() {
             عدد الطلبات: ({orders.length})
           </span>
           <button
-            onClick={loadOrders}
+            onClick={refreshOrders}
             className="flex items-center gap-1 text-xs text-[#858585] hover:text-[#111111]"
           >
             <RefreshCw className="w-3.5 h-3.5" />

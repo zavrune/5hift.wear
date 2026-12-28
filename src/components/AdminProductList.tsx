@@ -16,6 +16,18 @@ import {
   ExternalLink,
 } from "lucide-react";
 
+async function fetchAdminProductData() {
+  const [prodRes, catRes] = await Promise.all([
+    fetch("/api/products?includeAll=true"),
+    fetch("/api/categories"),
+  ]);
+  const [prodData, catData] = await Promise.all([prodRes.json(), catRes.json()]);
+  return {
+    products: prodData.products || [],
+    categories: catData.categories || [],
+  };
+}
+
 export default function AdminProductList() {
   const [products, setProducts] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -23,26 +35,25 @@ export default function AdminProductList() {
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [categories, setCategories] = useState<any[]>([]);
 
-  const loadData = async () => {
-    setLoading(true);
-    try {
-      const [prodRes, catRes] = await Promise.all([
-        fetch("/api/products?includeAll=true"),
-        fetch("/api/categories"),
-      ]);
-      const prodData = await prodRes.json();
-      const catData = await catRes.json();
-      setProducts(prodData.products || []);
-      setCategories(catData.categories || []);
-    } catch (err) {
-      console.error("Load products error", err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    loadData();
+    let isCurrent = true;
+
+    fetchAdminProductData()
+      .then(({ products: nextProducts, categories: nextCategories }) => {
+        if (!isCurrent) return;
+        setProducts(nextProducts);
+        setCategories(nextCategories);
+      })
+      .catch((err) => {
+        console.error("Load products error", err);
+      })
+      .finally(() => {
+        if (isCurrent) setLoading(false);
+      });
+
+    return () => {
+      isCurrent = false;
+    };
   }, []);
 
   const handleDelete = async (id: number, name: string) => {

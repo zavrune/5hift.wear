@@ -16,21 +16,56 @@ import {
   AlertCircle,
   Save,
   Loader2,
-  XCircle,
 } from "lucide-react";
+
+type ShipmentSummary = {
+  id: number;
+  orderId: number;
+  provider: string;
+  trackingNumber: string | null;
+  status: string;
+  providerStatus: string | null;
+  failurePhase: string | null;
+  retryable: boolean;
+  attemptCount: number;
+  lastError: string | null;
+  lastSyncedAt: Date | string | null;
+  createdAt: Date | string;
+  updatedAt: Date | string;
+};
 
 interface AdminOrderDetailClientProps {
   order: any;
+  shipment: ShipmentSummary | null;
 }
 
-export default function AdminOrderDetailClient({ order: initialOrder }: AdminOrderDetailClientProps) {
+const SHIPMENT_STATUS_LABELS: Record<string, string> = {
+  creating: "جارٍ إنشاء الشحنة",
+  validation_pending: "بانتظار تحقق DHD",
+  validating: "جارٍ تحقق DHD",
+  submitted: "تم إرسال الشحنة إلى DHD",
+  failed: "تعذر إنشاء الشحنة — يمكن إعادة المحاولة بأمان",
+  review_required: "تتطلب مراجعة لوحة DHD قبل أي إعادة إرسال",
+  in_transit: "الشحنة قيد النقل",
+  delivered: "تم التسليم",
+  returned: "مرتجع لدى الناقل",
+  cancelled: "ألغى الناقل الشحنة",
+};
+
+type ShippingNotice = { text: string; type: "success" | "error" | "info" };
+
+export default function AdminOrderDetailClient({ order: initialOrder, shipment: initialShipment }: AdminOrderDetailClientProps) {
   const router = useRouter();
   const [order, setOrder] = useState(initialOrder);
   const [status, setStatus] = useState(initialOrder.status);
+  const [shipment, setShipment] = useState<ShipmentSummary | null>(initialShipment);
   const storeContact = useStoreContactSettings();
   const [internalNotes, setInternalNotes] = useState(initialOrder.internalNotes || "");
   const [isSaving, setIsSaving] = useState(false);
+  const [isShippingAction, setIsShippingAction] = useState(false);
+  const [manualTrackingNumber, setManualTrackingNumber] = useState("");
   const [message, setMessage] = useState<{ text: string; type: "success" | "error" } | null>(null);
+  const [shippingNotice, setShippingNotice] = useState<ShippingNotice | null>(null);
 
   const handleUpdate = async () => {
     setIsSaving(true);
@@ -50,6 +85,8 @@ export default function AdminOrderDetailClient({ order: initialOrder }: AdminOrd
       if (!res.ok) throw new Error(data.error || "فشل التحديث");
 
       setOrder(data.order);
+      if (data.shipment) setShipment(data.shipment);
+      setShippingNotice(data.shippingMessage ? { text: data.shippingMessage, type: "info" } : null);
       setMessage({ text: "تم تحديث بيانات الطلب بنجاح", type: "success" });
       router.refresh();
     } catch (err: any) {
@@ -59,9 +96,54 @@ export default function AdminOrderDetailClient({ order: initialOrder }: AdminOrd
     }
   };
 
+  const handleShipmentAction = async (
+    action: "send" | "retry" | "retry-validation" | "sync" | "resolve-no-shipment" | "attach-tracking",
+    trackingNumber?: string,
+  ) => {
+    setIsShippingAction(true);
+    setShippingNotice(null);
+    try {
+      const response = await fetch(`/api/orders/${order.id}/shipping`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action,
+          ...(action === "resolve-no-shipment" ? { confirmedNoShipment: true } : {}),
+          ...(trackingNumber ? { trackingNumber } : {}),
+        }),
+      });
+      const data = await response.json();
+      if (data.shipment) setShipment(data.shipment);
+      if (data.orderStatus) {
+        setOrder((current: any) => ({ ...current, status: data.orderStatus }));
+        setStatus(data.orderStatus);
+      }
+      const actionSucceeded = response.ok && data.success !== false;
+      setShippingNotice({
+        text: data.message || data.error || "تم تحديث حالة الشحنة",
+        type: actionSucceeded ? "success" : "error",
+      });
+      if (response.ok && (action === "sync" || data.shipment)) router.refresh();
+    } catch (error) {
+      setShippingNotice({
+        text: error instanceof Error ? error.message : "تعذر تنفيذ إجراء الشحنة",
+        type: "error",
+      });
+    } finally {
+      setIsShippingAction(false);
+    }
+  };
+
   const handlePrint = () => {
     window.print();
   };
+
+  const orderCanSubmit = ["confirmed", "preparing"].includes(order.status);
+  const orderCanValidate = orderCanSubmit || order.status === "shipped";
+  const canSendShipment = !shipment && orderCanSubmit;
+  const canRetryCreate = orderCanSubmit && shipment?.status === "failed" && shipment.retryable;
+  const validationCanRetry = orderCanValidate && (shipment?.status === "validation_pending" || shipment?.status === "validating");
+  const canSyncShipment = Boolean(shipment?.trackingNumber);
 
   return (
     <div className="space-y-6">
@@ -114,6 +196,19 @@ export default function AdminOrderDetailClient({ order: initialOrder }: AdminOrd
             <AlertCircle className="w-4 h-4" />
           )}
           <span>{message.text}</span>
+        </div>
+      )}
+
+      {shippingNotice && (
+        <div className={`print:hidden flex items-start gap-2 rounded-lg border p-3 text-xs font-semibold ${
+          shippingNotice.type === "success"
+            ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+            : shippingNotice.type === "error"
+              ? "border-red-200 bg-red-50 text-red-800"
+              : "border-blue-200 bg-blue-50 text-blue-800"
+        }`}>
+          {shippingNotice.type === "success" ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" /> : <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />}
+          <span>{shippingNotice.text}</span>
         </div>
       )}
 
@@ -318,6 +413,137 @@ export default function AdminOrderDetailClient({ order: initialOrder }: AdminOrd
                 </>
               )}
             </button>
+          </div>
+
+          <div className="rounded-2xl border border-[#e5e5e5] bg-white p-5 shadow-xs space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-bold text-[#111111]">الشحن مع DHD EcoTrack</h2>
+              <Truck className="h-4 w-4 text-[#777]" />
+            </div>
+
+            {shipment ? (
+              <div className="space-y-3 rounded-xl border border-[#e8e8e8] bg-[#fafafa] p-3 text-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="font-semibold text-[#555]">الحالة</span>
+                  <span className="text-left font-bold text-[#111]">{SHIPMENT_STATUS_LABELS[shipment.status] || shipment.status}</span>
+                </div>
+                {shipment.trackingNumber && (
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="font-semibold text-[#555]">رقم التتبع</span>
+                    <span className="select-all text-left font-mono font-black text-[#111]" dir="ltr">{shipment.trackingNumber}</span>
+                  </div>
+                )}
+                {shipment.providerStatus && (
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="font-semibold text-[#555]">آخر رمز من الناقل</span>
+                    <span className="text-left font-mono text-[#555]" dir="ltr">{shipment.providerStatus}</span>
+                  </div>
+                )}
+                {shipment.lastSyncedAt && (
+                  <div className="text-[10px] text-[#777]">آخر مزامنة: {new Date(shipment.lastSyncedAt).toLocaleString("ar-DZ")}</div>
+                )}
+                {shipment.lastError && <p className="border-t border-[#e5e5e5] pt-2 text-[11px] leading-5 text-amber-800">{shipment.lastError}</p>}
+                {shipment.status === "creating" && (
+                  <p className="border-t border-[#e5e5e5] pt-2 text-[11px] leading-5 text-amber-800">لا تعاود الإرسال الآن. إذا بقيت هذه الحالة، راجع لوحة DHD أولاً لتجنب إنشاء طرد مكرر.</p>
+                )}
+                {shipment.status === "review_required" && (
+                  <p className="border-t border-[#e5e5e5] pt-2 text-[11px] leading-5 font-bold text-red-800">تحقق من لوحة DHD قبل أي إعادة إرسال. لن يعيد النظام المحاولة تلقائياً لهذه الحالة.</p>
+                )}
+              </div>
+            ) : (
+              <p className="rounded-xl bg-zinc-50 p-3 text-xs leading-5 text-[#666]">
+                {canSendShipment
+                  ? "سيُرسل الطلب تلقائياً بعد التأكيد إذا كانت DHD مفعّلة. يمكنك الإرسال يدوياً عند الحاجة."
+                  : "لا توجد شحنة محفوظة. أكّد الطلب أولاً ثم أرسله إلى شركة الشحن."}
+              </p>
+            )}
+
+            {shipment?.status === "creating" && (
+              <button
+                type="button"
+                onClick={() => void handleShipmentAction("send")}
+                disabled={isShippingAction}
+                className="w-full rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs font-bold text-amber-900 transition hover:border-amber-500 disabled:opacity-50"
+              >
+                {isShippingAction ? "جاري التحقق..." : "تحديث حالة محاولة DHD (دون إعادة الإنشاء)"}
+              </button>
+            )}
+
+            {shipment?.status === "review_required" && (
+              <div className="space-y-2 rounded-xl border border-red-200 bg-red-50 p-3">
+                <label htmlFor="dhd-manual-tracking" className="block text-xs font-bold text-red-900">إن وُجد الطرد في لوحة DHD، أرفق رقم التتبع الموجود</label>
+                <input
+                  id="dhd-manual-tracking"
+                  value={manualTrackingNumber}
+                  onChange={(event) => setManualTrackingNumber(event.target.value)}
+                  maxLength={120}
+                  dir="ltr"
+                  placeholder="DHD tracking number"
+                  className="w-full rounded-lg border border-red-200 bg-white px-3 py-2 text-left font-mono text-xs outline-none focus:border-red-500"
+                />
+                <button
+                  type="button"
+                  onClick={() => void handleShipmentAction("attach-tracking", manualTrackingNumber)}
+                  disabled={isShippingAction || !manualTrackingNumber.trim()}
+                  className="w-full rounded-lg bg-[#111111] px-3 py-2 text-xs font-bold text-white disabled:opacity-50"
+                >
+                  إرفاق الشحنة الموجودة وإعادة التحقق فقط
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const confirmed = window.confirm("هل راجعت حساب DHD وتأكدت من عدم وجود طرد لهذا الطلب؟ سيصبح إنشاء شحنة جديدة متاحاً بعد هذا التأكيد.");
+                    if (confirmed) void handleShipmentAction("resolve-no-shipment");
+                  }}
+                  disabled={isShippingAction}
+                  className="w-full rounded-lg border border-red-300 bg-white px-3 py-2 text-xs font-bold text-red-900 disabled:opacity-50"
+                >
+                  تأكيد عدم وجود طرد في لوحة DHD
+                </button>
+              </div>
+            )}
+
+            {canSendShipment && (
+              <button
+                type="button"
+                onClick={() => void handleShipmentAction("send")}
+                disabled={isShippingAction}
+                className="w-full rounded-xl bg-[#111111] px-3 py-2.5 text-xs font-bold text-white transition hover:bg-black disabled:opacity-50"
+              >
+                {isShippingAction ? "جاري الإرسال..." : "إرسال الطلب إلى DHD"}
+              </button>
+            )}
+            {canRetryCreate && (
+              <button
+                type="button"
+                onClick={() => void handleShipmentAction("retry")}
+                disabled={isShippingAction}
+                className="w-full rounded-xl bg-[#111111] px-3 py-2.5 text-xs font-bold text-white transition hover:bg-black disabled:opacity-50"
+              >
+                {isShippingAction ? "جاري إعادة المحاولة..." : "إعادة محاولة آمنة لإنشاء الشحنة"}
+              </button>
+            )}
+            {validationCanRetry && (
+              <button
+                type="button"
+                onClick={() => void handleShipmentAction("retry-validation")}
+                disabled={isShippingAction}
+                className="w-full rounded-xl bg-[#111111] px-3 py-2.5 text-xs font-bold text-white transition hover:bg-black disabled:opacity-50"
+              >
+                {isShippingAction ? "جاري التحقق..." : "إعادة محاولة التحقق فقط"}
+              </button>
+            )}
+            {canSyncShipment && (
+              <button
+                type="button"
+                onClick={() => void handleShipmentAction("sync")}
+                disabled={isShippingAction}
+                className="w-full rounded-xl border border-[#d8d8d8] bg-white px-3 py-2.5 text-xs font-bold text-[#222] transition hover:border-black disabled:opacity-50"
+              >
+                {isShippingAction ? "جاري المزامنة..." : "مزامنة حالة التتبع من DHD"}
+              </button>
+            )}
+            <p className="text-[10px] leading-4 text-[#888]">إن كانت نتيجة إنشاء الشحنة غير مؤكدة، لا تستخدم إعادة الإرسال قبل التحقق من لوحة الناقل. التحقق من التتبع لا ينشئ شحنة جديدة.</p>
           </div>
         </div>
       </div>
