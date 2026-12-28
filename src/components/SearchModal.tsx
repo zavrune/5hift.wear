@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { Search, X, Loader2, ArrowLeft } from "lucide-react";
@@ -15,41 +15,54 @@ export default function SearchModal({ isOpen, onClose }: SearchModalProps) {
   const [results, setResults] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
 
-  useEffect(() => {
-    if (!isOpen) {
-      setQuery("");
+  const handleClose = useCallback(() => {
+    setQuery("");
+    setResults([]);
+    setLoading(false);
+    onClose();
+  }, [onClose]);
+
+  const handleQueryChange = (nextQuery: string) => {
+    setQuery(nextQuery);
+    if (!nextQuery.trim()) {
       setResults([]);
-      return;
+      setLoading(false);
     }
+  };
+
+  useEffect(() => {
+    if (!isOpen) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") handleClose();
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, handleClose]);
 
   useEffect(() => {
-    if (!query.trim()) {
-      setResults([]);
-      setLoading(false);
-      return;
-    }
+    if (!query.trim()) return;
 
+    const controller = new AbortController();
     const timer = setTimeout(async () => {
       setLoading(true);
       try {
-        const res = await fetch(`/api/products?search=${encodeURIComponent(query)}&limit=6`);
+        const res = await fetch(`/api/products?search=${encodeURIComponent(query)}&limit=6`, {
+          signal: controller.signal,
+        });
         const data = await res.json();
-        setResults(data.products || []);
+        if (!controller.signal.aborted) setResults(data.products || []);
       } catch (err) {
-        console.error("Search error", err);
+        if (!controller.signal.aborted) console.error("Search error", err);
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     }, 300);
 
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [query]);
 
   if (!isOpen) return null;
@@ -63,21 +76,21 @@ export default function SearchModal({ isOpen, onClose }: SearchModalProps) {
           <input
             type="text"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => handleQueryChange(e.target.value)}
             placeholder="ابحث عن هودي، تيشرت، سروال، أو جاكيت..."
             autoFocus
             className="w-full text-base sm:text-lg bg-transparent focus:outline-none placeholder:text-[#858585]"
           />
           {query && (
             <button
-              onClick={() => setQuery("")}
+              onClick={() => handleQueryChange("")}
               className="text-[#858585] hover:text-[#111111] p-1"
             >
               <X className="w-4 h-4" />
             </button>
           )}
           <button
-            onClick={onClose}
+            onClick={handleClose}
             className="text-xs font-semibold px-2.5 py-1 bg-[#f2f2f2] text-[#111111] rounded hover:bg-[#e5e5e5]"
           >
             إغلاق
@@ -102,7 +115,7 @@ export default function SearchModal({ isOpen, onClose }: SearchModalProps) {
                   <Link
                     key={product.id}
                     href={`/products/${product.slug}`}
-                    onClick={onClose}
+                    onClick={handleClose}
                     className="flex items-center gap-4 p-2.5 rounded-lg hover:bg-[#f2f2f2] transition group"
                   >
                     <div className="w-14 h-16 relative bg-[#f2f2f2] rounded overflow-hidden shrink-0">
@@ -138,7 +151,7 @@ export default function SearchModal({ isOpen, onClose }: SearchModalProps) {
             </div>
           ) : query ? (
             <div className="py-12 text-center text-[#858585]">
-              <p className="text-base font-semibold">لم نجد أي قطعة مطابقة لـ "{query}"</p>
+              <p className="text-base font-semibold">لم نجد أي قطعة مطابقة لـ &quot;{query}&quot;</p>
               <p className="text-xs mt-1">جرب كلمات أخرى مثل: هودي، كارجو، أوفرسايز، جاكيت</p>
             </div>
           ) : (
@@ -148,7 +161,7 @@ export default function SearchModal({ isOpen, onClose }: SearchModalProps) {
                 {["هودي أسود", "تيشرت أوفرسايز", "سراويل كارجو", "جاكيت بومبر", "جينز وايد ليغ"].map((term) => (
                   <button
                     key={term}
-                    onClick={() => setQuery(term)}
+                    onClick={() => handleQueryChange(term)}
                     className="text-xs bg-[#f2f2f2] hover:bg-[#e5e5e5] text-[#111111] px-3 py-1.5 rounded-full transition"
                   >
                     {term}

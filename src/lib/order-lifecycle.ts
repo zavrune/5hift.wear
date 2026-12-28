@@ -43,6 +43,8 @@ export interface OrderLifecycleTransaction<TOrder extends OrderLifecycleOrder> {
   decrementStockIfAvailable(variantId: number, quantity: number): Promise<boolean>;
   /** Atomically restore stock; false means the referenced variant no longer exists. */
   restoreStock(variantId: number, quantity: number): Promise<boolean>;
+  /** Return false when a courier has a shipment that must be resolved before cancellation. */
+  canCancel?(orderId: number): Promise<boolean>;
   updateOrder(orderId: number, update: OrderLifecycleUpdate): Promise<TOrder | null>;
 }
 
@@ -51,6 +53,7 @@ export type OrderLifecycleErrorCode =
   | "invalid-order-items"
   | "insufficient-stock"
   | "missing-variant"
+  | "active-shipment"
   | "order-update-failed";
 
 export class OrderLifecycleError extends Error {
@@ -117,6 +120,14 @@ export async function applyOrderLifecycleUpdate<TOrder extends OrderLifecycleOrd
 
   const nextStatus = patch.status || order.status;
   const isStatusTransition = Boolean(patch.status) && patch.status !== order.status;
+  if (
+    isStatusTransition &&
+    nextStatus === "cancelled" &&
+    transaction.canCancel &&
+    !(await transaction.canCancel(order.id))
+  ) {
+    throw new OrderLifecycleError("active-shipment", "The courier shipment must be resolved before this order can be cancelled.");
+  }
   let nextStockDeducted = order.stockDeducted;
 
   const shouldDeductStock =

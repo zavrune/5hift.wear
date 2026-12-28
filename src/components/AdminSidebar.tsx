@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   LayoutDashboard,
   Shirt,
@@ -21,6 +21,7 @@ interface AdminSidebarProps {
 
 export default function AdminSidebar({ onClose }: AdminSidebarProps) {
   const pathname = usePathname();
+  const router = useRouter();
 
   const menuItems = [
     { label: "نظرة عامة", href: "/admin", icon: LayoutDashboard },
@@ -29,13 +30,14 @@ export default function AdminSidebar({ onClose }: AdminSidebarProps) {
     { label: "التصنيفات", href: "/admin/categories", icon: Layers },
     { label: "المخزون", href: "/admin/inventory", icon: Boxes },
     { label: "أسعار التوصيل (58 ولاية)", href: "/admin/delivery", icon: Truck },
+    { label: "شركات الشحن", href: "/admin/shipping", icon: Truck },
     { label: "الزبائن", href: "/admin/customers", icon: Users },
     { label: "إعدادات المتجر", href: "/admin/settings", icon: Settings },
   ];
 
   const handleLogout = async () => {
     await fetch("/api/auth/logout", { method: "POST" });
-    window.location.href = "/admin/login";
+    router.replace("/admin/login");
   };
 
   return (

@@ -24,6 +24,7 @@ interface InventoryState {
 interface FailurePlan {
   failStockUpdateOnVariant?: number;
   failOrderUpdate?: boolean;
+  denyCancellation?: boolean;
 }
 
 class InMemoryInventoryDatabase {
@@ -71,6 +72,7 @@ class InMemoryInventoryDatabase {
           this.state.stock.set(variantId, available + quantity);
           return true;
         },
+        canCancel: async () => !this.failures.denyCancellation,
         updateOrder: async (orderId, update) => {
           if (this.failures.failOrderUpdate || this.state.order.id !== orderId) return null;
           this.state.order = {
@@ -188,6 +190,20 @@ test("pending-order cancellation does not restore unreserved stock", async () =>
   await updateStatus(database, "cancelled");
   assert.equal(database.state.stock.get(7), 10);
   assert.equal(database.state.order.stockDeducted, false);
+});
+
+test("orders with an unresolved courier shipment cannot be cancelled and return stock", async () => {
+  const database = makeDatabase({
+    status: "shipped",
+    stockDeducted: true,
+    stock: { 7: 7 },
+    failures: { denyCancellation: true },
+  });
+
+  await assertLifecycleError(updateStatus(database, "cancelled"), "active-shipment");
+  assert.equal(database.state.order.status, "shipped");
+  assert.equal(database.state.order.stockDeducted, true);
+  assert.equal(database.state.stock.get(7), 7);
 });
 
 test("confirmation refuses legacy items whose original variant reference is missing", async () => {

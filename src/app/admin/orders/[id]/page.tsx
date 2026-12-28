@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { db } from "@/db";
-import { orders, orderItems } from "@/db/schema";
+import { orders, orderItems, shippingShipments } from "@/db/schema";
 import AdminOrderDetailClient from "@/components/AdminOrderDetailClient";
 import { eq } from "drizzle-orm";
 import { getAdminSession } from "@/lib/auth";
@@ -37,10 +37,31 @@ export default async function AdminOrderDetailPage({ params }: PageProps) {
     .from(orderItems)
     .where(eq(orderItems.orderId, order.id));
 
+  const [shipment] = await db
+    .select({
+      id: shippingShipments.id,
+      orderId: shippingShipments.orderId,
+      provider: shippingShipments.provider,
+      trackingNumber: shippingShipments.trackingNumber,
+      status: shippingShipments.status,
+      providerStatus: shippingShipments.providerStatus,
+      failurePhase: shippingShipments.failurePhase,
+      retryable: shippingShipments.retryable,
+      attemptCount: shippingShipments.attemptCount,
+      lastError: shippingShipments.lastError,
+      lastSyncedAt: shippingShipments.lastSyncedAt,
+      createdAt: shippingShipments.createdAt,
+      updatedAt: shippingShipments.updatedAt,
+    })
+    .from(shippingShipments)
+    .where(eq(shippingShipments.orderId, order.id))
+    .limit(1);
+
+  const shipmentSummary = shipment ?? null;
   const fullOrder = {
     ...order,
     items,
   };
 
-  return <AdminOrderDetailClient order={fullOrder} />;
+  return <AdminOrderDetailClient order={fullOrder} shipment={shipmentSummary} />;
 }

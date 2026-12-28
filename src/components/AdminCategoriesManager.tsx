@@ -4,6 +4,12 @@ import { useState, useEffect } from "react";
 import Image from "next/image";
 import { Plus, Edit2, Trash2, Loader2, Save, X, Layers, AlertCircle } from "lucide-react";
 
+async function fetchCategories() {
+  const res = await fetch("/api/categories");
+  const data = await res.json();
+  return data.categories || [];
+}
+
 export default function AdminCategoriesManager() {
   const [categories, setCategories] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -23,9 +29,7 @@ export default function AdminCategoriesManager() {
   const loadCategories = async () => {
     setLoading(true);
     try {
-      const res = await fetch("/api/categories");
-      const data = await res.json();
-      setCategories(data.categories || []);
+      setCategories(await fetchCategories());
     } catch (err) {
       console.error("Load categories error", err);
     } finally {
@@ -34,7 +38,22 @@ export default function AdminCategoriesManager() {
   };
 
   useEffect(() => {
-    loadCategories();
+    let isCurrent = true;
+
+    fetchCategories()
+      .then((nextCategories) => {
+        if (isCurrent) setCategories(nextCategories);
+      })
+      .catch((err) => {
+        console.error("Load categories error", err);
+      })
+      .finally(() => {
+        if (isCurrent) setLoading(false);
+      });
+
+    return () => {
+      isCurrent = false;
+    };
   }, []);
 
   const openCreateModal = () => {

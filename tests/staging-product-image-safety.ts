@@ -21,7 +21,7 @@ export interface StagingTargetInput {
 
 export interface ValidatedStagingTarget {
   baseUrl: URL;
-  /** Normalized, authority-only settings passed directly to pg.Pool. */
+  /** Normalized target and transport settings passed directly to pg.Pool. */
   databaseConnection: NormalizedPostgresConnectionSettings;
   databaseName: string;
   environmentId: string;

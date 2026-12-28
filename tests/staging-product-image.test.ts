@@ -12,7 +12,7 @@ import type { StagingCleanupPool, StagingTargetInput } from "./staging-product-i
 
 const stagingConfig: StagingTargetInput = {
   baseUrl: "https://preview-5hift.vercel.app/",
-  databaseUrl: "postgresql://stage_role:secret@opaque-pooler.db.example:6432/staging_catalog?sslmode=require",
+  databaseUrl: "postgresql://stage_role:secret@opaque-pooler.db.example:6432/staging_catalog?sslmode=require&channel_binding=require",
   allowedAppHostnames: "preview-5hift.vercel.app",
   productionHostnames: "5hift-wear.vercel.app,shop.5hiftwear.example",
   allowedDatabaseHostnames: "opaque-pooler.db.example",
@@ -34,6 +34,7 @@ test("staging writes require exact app/database host allowlists and explicit con
       database: target.databaseConnection.database,
       user: target.databaseConnection.user,
       ssl: target.databaseConnection.ssl,
+      enableChannelBinding: target.databaseConnection.enableChannelBinding,
     },
     {
       host: "opaque-pooler.db.example",
@@ -41,6 +42,7 @@ test("staging writes require exact app/database host allowlists and explicit con
       database: "staging_catalog",
       user: "stage_role",
       ssl: {},
+      enableChannelBinding: true,
     },
   );
   assert.equal(Object.hasOwn(target, "databaseUrl"), false, "return normalized Pool settings, not a raw URL to reinterpret");

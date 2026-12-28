@@ -146,3 +146,44 @@ test("explicit URL port and sslmode pin effective pg settings and identity", () 
     restoreEnvironment(previousEnvironment);
   }
 });
+
+test("Neon channel_binding settings are normalized without allowing target overrides", () => {
+  const neonUrl =
+    "postgresql://stage_role:test-only-password@db.staging.example/staging_catalog?sslmode=require&channel_binding=require";
+  const settings = buildPostgresPoolConfig(neonUrl);
+  const client = new Client(settings);
+
+  assert.equal(settings.host, "db.staging.example");
+  assert.equal(settings.port, 5432);
+  assert.deepEqual(settings.ssl, {}, "channel binding must use the explicitly TLS-enabled Pool config");
+  assert.equal(settings.enableChannelBinding, true);
+  assert.equal(
+    (client as Client & { enableChannelBinding: boolean }).enableChannelBinding,
+    true,
+    "the normalized option must reach node-postgres without re-parsing the URL",
+  );
+
+  const channelBindingWithoutSslmode = buildPostgresPoolConfig(
+    "postgresql://stage_role:test-only-password@db.staging.example/staging_catalog?channel_binding=require",
+  );
+  assert.deepEqual(channelBindingWithoutSslmode.ssl, {}, "channel binding must pin TLS even without sslmode");
+
+  const disabled = buildPostgresPoolConfig(
+    "postgresql://stage_role:test-only-password@db.staging.example/staging_catalog?channel_binding=disable",
+  );
+  assert.equal(disabled.ssl, false);
+  assert.equal(disabled.enableChannelBinding, false);
+
+  assert.throws(
+    () => buildPostgresPoolConfig(`${neonUrl}&channel_binding=disable`),
+    /duplicate channel-binding settings/,
+  );
+  assert.throws(
+    () => buildPostgresPoolConfig(`${neonUrl}&host=production.example`),
+    /unsupported query parameters|target overrides/,
+  );
+  assert.throws(
+    () => buildPostgresPoolConfig(`${neonUrl}&options=-c%20role%3Dproduction`),
+    /unsupported query parameters|target overrides/,
+  );
+});
